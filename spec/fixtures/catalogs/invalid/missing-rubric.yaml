@@ -1,0 +1,16 @@
+schema_version: "1.0"
+catalog_id: "invalid-missing-rubric"
+checks:
+  - rule_id: "quality.judge.no-rubric"
+    modality: "inferential"
+    tool: "rubric-bundle"
+    kind: "prompt_judge"
+    determinism: "probabilistic"
+    sandbox_safe: false
+    cost_class: "medium"
+    scope: "changed_files"
+    verdict_schema:
+      allowed_verdicts:
+        - "pass"
+        - "fail"
+    failure_policy: "warn"

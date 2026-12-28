@@ -1,0 +1,58 @@
+schema_version: "1.0"
+catalog_id: "repo-checks-local"
+checks:
+  # Exact normalized duplicate of python.ruff.up007 in skill-deterministic.yaml
+  - rule_id: "python.ruff.up007"
+    modality: "deterministic"
+    tool: "ruff"
+    kind: "linter_rule"
+    determinism: "deterministic"
+    sandbox_safe: true
+    cost_class: "instant"
+    scope: "file"
+    autofix: "safe"
+    canonical_tools:
+      - "tool.file_write"
+      - "tool.file_edit"
+    tags:
+      - "python"
+      - "style"
+    default_placement:
+      mode: "error"
+      stages:
+        - "post-edit"
+        - "pre-commit"
+        - "nix-check"
+    fragment:
+      select:
+        - "UP007"
+      ignore: []
+  # Open-string custom declarative tool
+  - rule_id: "sql.custom.no-unbounded-select"
+    modality: "deterministic"
+    tool: "my-sql-linter"
+    kind: "custom"
+    sandbox_safe: true
+    fragment:
+      rules:
+        - "require-limit"
+      severity: "error"
+  # Hybrid trigger using ast_grep delegating to opaque holdout_scenario
+  - rule_id: "security.hybrid.auth-change-holdout"
+    modality: "hybrid"
+    tool: "rubric-bundle"
+    kind: "hybrid_trigger"
+    sandbox_safe: false
+    cost_class: "medium"
+    scope: "changed_files"
+    trigger:
+      ast_grep:
+        language: "clojure"
+        pattern: "(defn verify-token [$$$ARGS] $$$BODY)"
+    delegate:
+      kind: "holdout_scenario"
+      holdout_ref: "urn:holdout:auth-bypass:v2"
+      attestation:
+        expected_issuer: "ci-attestor-v1"
+        required_pass_rate: 1.0
+      failure_policy: "block"

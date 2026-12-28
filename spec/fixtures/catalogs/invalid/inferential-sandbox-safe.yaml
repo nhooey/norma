@@ -1,0 +1,17 @@
+schema_version: "1.0"
+catalog_id: "invalid-inferential-sandbox"
+checks:
+  - rule_id: "quality.judge.bad-sandbox"
+    modality: "inferential"
+    tool: "rubric-bundle"
+    kind: "prompt_judge"
+    determinism: "probabilistic"
+    sandbox_safe: true
+    cost_class: "medium"
+    scope: "changed_files"
+    rubric: "Check code clarity."
+    verdict_schema:
+      allowed_verdicts:
+        - "pass"
+        - "fail"
+    failure_policy: "warn"

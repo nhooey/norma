@@ -1,0 +1,24 @@
+{
+  "catalog_id": "invalid-inferential-determinism",
+  "checks": [
+    {
+      "cost_class": "medium",
+      "determinism": "deterministic",
+      "failure_policy": "warn",
+      "kind": "agent_reviewer",
+      "modality": "inferential",
+      "rubric": "Check invariants.",
+      "rule_id": "quality.reviewer.bad-determinism",
+      "sandbox_safe": false,
+      "scope": "package",
+      "tool": "rubric-bundle",
+      "verdict_schema": {
+        "allowed_verdicts": [
+          "pass",
+          "fail"
+        ]
+      }
+    }
+  ],
+  "schema_version": "1.0"
+}

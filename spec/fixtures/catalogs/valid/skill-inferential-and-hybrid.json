@@ -1,0 +1,111 @@
+{
+  "catalog_id": "skill-inferential-and-hybrid",
+  "checks": [
+    {
+      "cost_class": "medium",
+      "delegate": {
+        "consensus": {
+          "min_judges": 3,
+          "quorum": 2
+        },
+        "failure_policy": "block_with_override",
+        "kind": "agent_reviewer",
+        "rubric": "Verify breaking API changes include migration notes and preserve invariants.",
+        "token_budget": 4096,
+        "verdict_schema": {
+          "allowed_verdicts": [
+            "pass",
+            "fail",
+            "needs_human"
+          ],
+          "require_evidence_refs": true,
+          "require_rationale": true
+        }
+      },
+      "determinism": "bounded_nondeterministic",
+      "kind": "hybrid_trigger",
+      "modality": "hybrid",
+      "rule_id": "arch.hybrid.api-migration-review",
+      "sandbox_safe": false,
+      "scope": "changed_files",
+      "tags": [
+        "architecture"
+      ],
+      "tool": "rubric-bundle",
+      "trigger": {
+        "path_globs": [
+          "src/**/api/**"
+        ]
+      }
+    },
+    {
+      "cost_class": "medium",
+      "failure_policy": "warn",
+      "kind": "prompt_judge",
+      "modality": "inferential",
+      "rubric": "Confirm error diagnostics state both the failing path and a concrete remediation step.",
+      "rule_id": "quality.judge.actionable-errors",
+      "scope": "changed_files",
+      "token_budget": 2048,
+      "tool": "rubric-bundle",
+      "verdict_schema": {
+        "allowed_verdicts": [
+          "pass",
+          "warn"
+        ],
+        "require_rationale": true
+      }
+    },
+    {
+      "cost_class": "slow",
+      "failure_policy": "block_with_override",
+      "kind": "agent_reviewer",
+      "modality": "inferential",
+      "rubric": "Review concurrency boundaries and ensure no shared mutable state leaks across threads.",
+      "rule_id": "quality.reviewer.concurrency-audit",
+      "scope": "package",
+      "tool": "rubric-bundle",
+      "verdict_schema": {
+        "allowed_verdicts": [
+          "pass",
+          "fail"
+        ],
+        "require_evidence_refs": true,
+        "require_rationale": true
+      }
+    },
+    {
+      "attestation": {
+        "expected_issuer": "ci-attestor-v1",
+        "max_age_hours": 24,
+        "required_pass_rate": 1.0
+      },
+      "cost_class": "slow",
+      "failure_policy": "block",
+      "holdout_ref": "urn:holdout:security-regression:v1",
+      "kind": "holdout_scenario",
+      "modality": "inferential",
+      "rule_id": "security.holdout.regression-suite",
+      "scope": "repo",
+      "tool": "rubric-bundle"
+    },
+    {
+      "approval_criteria": {
+        "failure_policy": "block",
+        "min_approvals": 2,
+        "require_rationale": true,
+        "required_roles": [
+          "security-reviewer"
+        ]
+      },
+      "cost_class": "slow",
+      "kind": "human_approval",
+      "modality": "human_gate",
+      "rule_id": "release.human.security-approval",
+      "scope": "repo",
+      "tool": "rubric-bundle"
+    }
+  ],
+  "provenance_ref": "urn:provenance:skill:inferential:v1",
+  "schema_version": "1.0"
+}
