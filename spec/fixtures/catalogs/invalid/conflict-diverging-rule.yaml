@@ -1,0 +1,15 @@
+schema_version: "1.0"
+catalog_id: "conflicting-catalog"
+checks:
+  - rule_id: "python.ruff.up007"
+    modality: "deterministic"
+    tool: "ruff"
+    kind: "linter_rule"
+    cost_class: "medium"
+    scope: "file"
+    autofix: "none"
+    fragment:
+      select:
+        - "UP007"
+      ignore:
+        - "UP007"

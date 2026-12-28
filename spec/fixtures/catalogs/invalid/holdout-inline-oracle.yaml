@@ -1,0 +1,18 @@
+schema_version: "1.0"
+catalog_id: "invalid-holdout-oracle"
+checks:
+  - rule_id: "security.holdout.leaked-oracle"
+    modality: "inferential"
+    tool: "rubric-bundle"
+    kind: "holdout_scenario"
+    determinism: "probabilistic"
+    sandbox_safe: false
+    cost_class: "slow"
+    scope: "repo"
+    holdout_ref: "urn:holdout:sec-suite:v1"
+    attestation:
+      expected_issuer: "ci-attestor-v1"
+    failure_policy: "block"
+    scenarios:
+      - input: "rm -rf /"
+        expected: "deny"

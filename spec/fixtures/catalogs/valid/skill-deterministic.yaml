@@ -1,0 +1,56 @@
+schema_version: "1.0"
+catalog_id: "skill-deterministic-core"
+provenance_ref: "urn:provenance:skill:core-lint:v1"
+checks:
+  - rule_id: "python.ruff.up007"
+    modality: "deterministic"
+    tool: "ruff"
+    kind: "linter_rule"
+    cost_class: "instant"
+    scope: "file"
+    autofix: "safe"
+    canonical_tools:
+      - "tool.file_write"
+      - "tool.file_edit"
+    tags:
+      - "python"
+      - "style"
+    fragment:
+      select:
+        - "UP007"
+      ignore: []
+  - rule_id: "clojure.ast.no-requiring-resolve"
+    modality: "deterministic"
+    tool: "ast-grep"
+    kind: "ast_pattern"
+    tags:
+      - "clojure"
+      - "graalvm"
+    fragment:
+      language: "clojure"
+      rule:
+        pattern: "(requiring-resolve $$$ARGS)"
+      message: "Avoid requiring-resolve in GraalVM-compatible Clojure code"
+      severity: "error"
+  - rule_id: "shell.guard.no-force-push-main"
+    modality: "deterministic"
+    tool: "command-guard"
+    kind: "command_guard"
+    cost_class: "instant"
+    canonical_tools:
+      - "tool.shell"
+    tags:
+      - "security"
+      - "git"
+    default_placement:
+      stages:
+        - "pre-tool"
+      mode: "error"
+      on_capability_gap: "fail"
+    fragment:
+      parser: "shell_ast"
+      deny_commands:
+        - "git"
+      deny_patterns:
+        - "git push --force origin main"
+      message: "Refusing force-push to protected main branch"
