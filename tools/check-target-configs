@@ -4,12 +4,16 @@ set -euo pipefail
 
 work_root="${TMPDIR:-/tmp}/norma-target-config-verify.$$"
 trap 'rm -rf "${work_root}"' EXIT
-mkdir -p "${work_root}/out" "${work_root}/samples"
+mkdir -p "${work_root}/out" "${work_root}/samples" "${work_root}/shellcheck-work"
+
+emit_script="tools/emit_target_configs.clj"
+run_dir="."
 
 if [[ -n "${depsCache:-}" ]]; then
   repo_work="${work_root}/repo"
   cp -rL "${src}" "${repo_work}"
   chmod -R u+w "${repo_work}"
+  run_dir="${repo_work}"
 
   export HOME="${work_root}/home"
   mkdir -p "${HOME}/.m2" "${HOME}/.gitlibs" "${HOME}/.clojure"
@@ -29,18 +33,20 @@ if [[ -n "${depsCache:-}" ]]; then
   mkdir -p "${XDG_CACHE_HOME}" "${GOLANGCI_LINT_CACHE}"
 
   clojure -Scp "" -Spath >/dev/null 2>&1 || true
-  (cd "${repo_work}" && clojure -M tools/emit_target_configs.clj "${work_root}/out")
 else
   export XDG_CACHE_HOME="${work_root}/xdg-cache"
   export GOLANGCI_LINT_CACHE="${work_root}/golangci-cache"
   mkdir -p "${XDG_CACHE_HOME}" "${GOLANGCI_LINT_CACHE}"
-  clojure -M tools/emit_target_configs.clj "${work_root}/out"
 fi
+
+(cd "${run_dir}" && clojure -M "${emit_script}" "${work_root}/out")
 
 # Minimal clean sample files for offline tool verification.
 printf '(ns sample)\n\n(defn add [a b]\n  (+ a b))\n' > "${work_root}/samples/sample.clj"
 printf '# Sample heading\n\nClean markdown document.\n' > "${work_root}/samples/sample.md"
 printf 'def add(a: int, b: int) -> int:\n    return a + b\n' > "${work_root}/samples/sample.py"
+printf '#!/usr/bin/env bash\nset -euo pipefail\nmsg="hello"\necho "${msg}"\n' > "${work_root}/shellcheck-work/sample.sh"
+printf '{ pkgs ? import <nixpkgs> {} }:\npkgs.hello\n' > "${work_root}/samples/sample.nix"
 
 out_dir="${work_root}/out"
 samples_dir="${work_root}/samples"
@@ -64,7 +70,22 @@ echo "Verifying golangci-lint v2 staged & root configs..."
 golangci-lint config verify --config "${out_dir}/.norma/stages/nix-check/.golangci.yml"
 golangci-lint config verify --config "${out_dir}/.golangci.yml"
 
-echo "All 5 pilot target configs verified offline."
+echo "Verifying clippy staged configs..."
+test -s "${out_dir}/.norma/stages/nix-check/clippy-lints.toml"
+test -s "${out_dir}/.norma/stages/nix-check/clippy.flags"
+test -s "${out_dir}/.norma/stages/nix-check/clippy.toml"
+
+echo "Verifying shellcheck staged .shellcheckrc..."
+cp "${out_dir}/.norma/stages/pre-commit/.shellcheckrc" "${work_root}/shellcheck-work/.shellcheckrc"
+(cd "${work_root}/shellcheck-work" && shellcheck sample.sh)
+
+echo "Verifying statix staged statix.toml..."
+statix check --config "${out_dir}/.norma/stages/pre-commit/statix.toml" "${samples_dir}/sample.nix"
+
+echo "Verifying command-guard staged YAML & shfmt --to-json compound-shell evasions..."
+(cd "${run_dir}" && clojure -M "${emit_script}" --verify-command-guard "${out_dir}/.norma/stages/pre-tool/command-guard.yaml")
+
+echo "All pilot and secondary target configs verified offline."
 if [[ -n "${out:-}" ]]; then
   touch "${out}"
 fi

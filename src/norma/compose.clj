@@ -8,10 +8,16 @@
    [clojure.string :as str]
    [norma.result :as result]
    [norma.targets.ast-grep :as ast-grep]
+   [norma.targets.clippy :as clippy]
    [norma.targets.clj-kondo :as clj-kondo]
+   [norma.targets.command-guard :as command-guard]
+   [norma.targets.custom :as custom]
    [norma.targets.golangci-lint :as golangci-lint]
+   [norma.targets.rubric-bundle :as rubric-bundle]
    [norma.targets.ruff :as ruff]
-   [norma.targets.rumdl :as rumdl]))
+   [norma.targets.rumdl :as rumdl]
+   [norma.targets.shellcheck :as shellcheck]
+   [norma.targets.statix :as statix]))
 
 (set! *warn-on-reflection* true)
 
@@ -26,7 +32,12 @@
          rumdl/target-spec
          ast-grep/target-spec
          ruff/target-spec
-         golangci-lint/target-spec]))
+         golangci-lint/target-spec
+         clippy/target-spec
+         shellcheck/target-spec
+         statix/target-spec
+         command-guard/target-spec
+         rubric-bundle/target-spec]))
 
 (defn register-target
   "Return a new immutable registry map with `target-spec` registered under its `:id`
@@ -119,12 +130,23 @@
    acc
    incoming))
 
+(defn- effective-registry
+  [opts]
+  (let [base (or (:registry opts) default-registry)
+        custom-descs (or (:custom-targets opts)
+                         (get-in opts [:policy "targets" "custom_targets"])
+                         (get-in opts [:config "targets" "custom_targets"]))]
+    (if (and (map? custom-descs) (seq custom-descs))
+      (merge (custom/specs-from-descriptors custom-descs) base)
+      base)))
+
 (defn compose-stage-buckets
   "Compose all per-`(stage, tool)` buckets into staged native config files and optional
   IDE/LSP root projections.
 
   Options:
   - `:registry` — target registry map (default `default-registry`)
+  - `:custom-targets` — optional map of declarative custom target descriptors
   - `:out-dir` — output root directory prefix (default `\".norma\"`)
   - `:config` — optional resolved `norma.defaults` config map passed in `stage-ctx`
   - `:root-projections` — optional vector of root projection descriptors from `norma.resolve`
@@ -136,7 +158,7 @@
   ([stage-buckets opts]
    (if-not (map? stage-buckets)
      (result/err :compose/invalid-input "stage-buckets must be a map of stage -> tool -> bucket")
-     (let [registry (or (:registry opts) default-registry)
+     (let [registry (effective-registry opts)
            out-dir (normalize-out-dir (:out-dir opts))
            config (:config opts)
            stage-tool-pairs (for [stage (sort (keys stage-buckets))
@@ -246,10 +268,18 @@
      (compose-resolution (:value resolution) opts)
 
      (and (map? resolution) (map? (:stage-buckets resolution)))
-     (let [merged-opts (cond-> opts
+     (let [res-custom (or (:custom-targets resolution)
+                          (get-in resolution [:policy "targets" "custom_targets"])
+                          (get-in resolution [:config "targets" "custom_targets"]))
+           merged-opts (cond-> opts
                          (and (not (contains? opts :root-projections))
                               (contains? resolution :root-projections))
-                         (assoc :root-projections (:root-projections resolution)))]
+                         (assoc :root-projections (:root-projections resolution))
+
+                         (and (not (contains? opts :custom-targets))
+                              (map? res-custom)
+                              (seq res-custom))
+                         (assoc :custom-targets res-custom))]
        (compose-stage-buckets (:stage-buckets resolution) merged-opts))
 
      :else
