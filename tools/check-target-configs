@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+set -euo pipefail
+
+work_root="${TMPDIR:-/tmp}/norma-target-config-verify.$$"
+trap 'rm -rf "${work_root}"' EXIT
+mkdir -p "${work_root}/out" "${work_root}/samples"
+
+if [[ -n "${depsCache:-}" ]]; then
+  repo_work="${work_root}/repo"
+  cp -rL "${src}" "${repo_work}"
+  chmod -R u+w "${repo_work}"
+
+  export HOME="${work_root}/home"
+  mkdir -p "${HOME}/.m2" "${HOME}/.gitlibs" "${HOME}/.clojure"
+  cp -rL "${depsCache}/.m2/repository" "${HOME}/.m2/repository"
+  chmod -R u+w "${HOME}/.m2/repository"
+  ln -s "${depsCache}/.gitlibs/libs" "${HOME}/.gitlibs/libs"
+  ln -s "${depsCache}/.gitlibs/_repos" "${HOME}/.gitlibs/_repos"
+  ln -s "${depsCache}/.clojure/deps.edn" "${HOME}/.clojure/deps.edn"
+  ln -s "${depsCache}/.clojure/tools" "${HOME}/.clojure/tools"
+
+  export CLJ_CONFIG="${HOME}/.clojure"
+  export CLJ_CACHE="${work_root}/cp_cache"
+  export GITLIBS="${HOME}/.gitlibs"
+  export JAVA_TOOL_OPTIONS="-Duser.home=${HOME}"
+  export XDG_CACHE_HOME="${work_root}/xdg-cache"
+  export GOLANGCI_LINT_CACHE="${work_root}/golangci-cache"
+  mkdir -p "${XDG_CACHE_HOME}" "${GOLANGCI_LINT_CACHE}"
+
+  clojure -Scp "" -Spath >/dev/null 2>&1 || true
+  (cd "${repo_work}" && clojure -M tools/emit_target_configs.clj "${work_root}/out")
+else
+  export XDG_CACHE_HOME="${work_root}/xdg-cache"
+  export GOLANGCI_LINT_CACHE="${work_root}/golangci-cache"
+  mkdir -p "${XDG_CACHE_HOME}" "${GOLANGCI_LINT_CACHE}"
+  clojure -M tools/emit_target_configs.clj "${work_root}/out"
+fi
+
+# Minimal clean sample files for offline tool verification.
+printf '(ns sample)\n\n(defn add [a b]\n  (+ a b))\n' > "${work_root}/samples/sample.clj"
+printf '# Sample heading\n\nClean markdown document.\n' > "${work_root}/samples/sample.md"
+printf 'def add(a: int, b: int) -> int:\n    return a + b\n' > "${work_root}/samples/sample.py"
+
+out_dir="${work_root}/out"
+samples_dir="${work_root}/samples"
+
+echo "Verifying clj-kondo staged & root configs..."
+clj-kondo --config "${out_dir}/.norma/stages/pre-commit/clj-kondo.edn" --lint "${samples_dir}/sample.clj"
+clj-kondo --config "${out_dir}/.clj-kondo/config.edn" --lint "${samples_dir}/sample.clj"
+
+echo "Verifying rumdl staged & root configs..."
+rumdl check --no-cache --config "${out_dir}/.norma/stages/pre-commit/.rumdl.toml" "${samples_dir}/sample.md"
+rumdl check --no-cache --config "${out_dir}/.rumdl.toml" "${samples_dir}/sample.md"
+
+echo "Verifying ast-grep staged config..."
+ast-grep scan --config "${out_dir}/.norma/stages/pre-commit/sgconfig.yml" "${samples_dir}/sample.py"
+
+echo "Verifying ruff staged & root extend configs..."
+ruff check --no-cache --config "${out_dir}/.norma/stages/pre-commit/ruff.toml" "${samples_dir}/sample.py"
+(cd "${out_dir}" && ruff check --no-cache --config ruff.toml "${samples_dir}/sample.py")
+
+echo "Verifying golangci-lint v2 staged & root configs..."
+golangci-lint config verify --config "${out_dir}/.norma/stages/nix-check/.golangci.yml"
+golangci-lint config verify --config "${out_dir}/.golangci.yml"
+
+echo "All 5 pilot target configs verified offline."
+if [[ -n "${out:-}" ]]; then
+  touch "${out}"
+fi

@@ -110,6 +110,20 @@
           ];
         } (builtins.readFile ../tools/check-schemas);
 
+        target-config-verify = pkgs.runCommand "norma-target-config-verify" {
+          inherit depsCache;
+          src = cljSrc;
+          nativeBuildInputs = [
+            pinnedClojure
+            pinnedJdk
+            pkgs.ast-grep
+            pkgs.clj-kondo
+            pkgs.golangci-lint
+            pkgs.ruff
+            pkgs.rumdl
+          ];
+        } (builtins.readFile ../tools/check-target-configs);
+
         tests = pkgs.runCommand "norma-tests" {
           inherit depsCache;
           src = cljSrc;
