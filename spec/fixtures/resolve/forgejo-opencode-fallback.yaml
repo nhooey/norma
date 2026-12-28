@@ -1,0 +1,79 @@
+# Forgejo + OpenCode golden fixture exercising fallback strategies, audited prose exceptions, and bypassable-only gates.
+catalog:
+  schema_version: "1.0"
+  catalog_id: "fixture-forgejo-opencode"
+  checks:
+    - rule_id: "sec/sandbox-isolation"
+      modality: "deterministic"
+      kind: "command_guard"
+      tool: "command-guard"
+      determinism: "deterministic"
+      sandbox_safe: true
+      cost_class: "instant"
+      scope: "file"
+      tags:
+        - "safety"
+      fragment:
+        parser: "shell_ast"
+        deny_commands:
+          - "rm"
+        message: "Block destructive shell commands"
+      default_placement:
+        stages:
+          - "os-sandbox"
+        mode: "error"
+        on_capability_gap: "degrade_to_prose_with_exception"
+    - rule_id: "sec/pre-tool-only-guard"
+      modality: "deterministic"
+      kind: "command_guard"
+      tool: "command-guard"
+      determinism: "deterministic"
+      sandbox_safe: true
+      cost_class: "instant"
+      scope: "file"
+      tags:
+        - "security"
+      fragment:
+        parser: "shell_ast"
+        deny_commands:
+          - "wget"
+        message: "Block wget downloads"
+      default_placement:
+        stages:
+          - "pre-tool"
+        mode: "error"
+    - rule_id: "md/rumdl-headings"
+      modality: "deterministic"
+      kind: "linter_rule"
+      tool: "rumdl"
+      determinism: "deterministic"
+      sandbox_safe: true
+      cost_class: "fast"
+      scope: "file"
+      supports_scopes:
+        - "file"
+        - "changed_files"
+      tags:
+        - "docs"
+      fragment:
+        enable:
+          - "MD001"
+      default_placement:
+        stages:
+          - "turn-end"
+        mode: "warn"
+        max_vetoes: 2
+        on_capability_gap: "fallback_sibling_surface"
+policy:
+  schema_version: "1.0"
+  targets:
+    harnesses:
+      - "opencode"
+    forge: "forgejo"
+    git_runner: "lefthook"
+  exceptions:
+    - rule_id: "sec/sandbox-isolation"
+      reason: "OpenCode lacks native OS sandbox; container isolation is enforced at host level"
+      approved_by: "security-lead"
+      mitigation: "Run OpenCode inside rootless container wrapper"
+      expires_at: "2027-01-01"

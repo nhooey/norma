@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - check-catalog-ingestion-and-modalities
   - capability-registry-loader-and-forge-snapshots
