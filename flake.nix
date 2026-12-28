@@ -32,6 +32,7 @@
 
   outputs =
     {
+      self,
       flake-parts,
       systems,
       clj-nix,
@@ -43,6 +44,14 @@
       imports = [
         flake-parts.flakeModules.partitions
       ];
+
+      flake.flakeModules = rec {
+        norma = import ./nix/flake-module.nix {
+          normaFlake = self;
+          defaultHarnessSpecs = inputs.agent-harness-specs;
+        };
+        default = norma;
+      };
 
       partitionedAttrs = {
         checks = "dev";

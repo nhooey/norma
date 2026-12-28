@@ -183,7 +183,12 @@
                      (string? catalog-args) [catalog-args]
                      :else [])
         from-policy (when (empty? from-flags)
-                      (vec (or (get policy "catalogs") [])))
+                      (vec (keep (fn [entry]
+                                   (cond
+                                     (string? entry) entry
+                                     (map? entry) (get entry "path")
+                                     :else nil))
+                                 (or (get policy "catalogs") []))))
         raw-paths (if (seq from-flags) from-flags from-policy)
         resolved-paths (mapv #(resolve-path-against repo-dir %) raw-paths)]
     (if (empty? resolved-paths)

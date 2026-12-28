@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+set -euo pipefail
+
+work_root="${TMPDIR:-/tmp}/norma-nix-check.$$"
+trap 'rm -rf "${work_root}"' EXIT
+
+export HOME="${work_root}/home"
+work_repo="${work_root}/repo"
+mkdir -p "${HOME}" "${work_repo}"
+
+cp -R "${normaRepoRoot}/." "${work_repo}/"
+chmod -R u+w "${work_repo}"
+
+"${normaBin}" run \
+  --stage nix-check \
+  --repo "${work_repo}" \
+  --dir "${normaOutDir}" \
+  --format human
+
+touch "${out}"

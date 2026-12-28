@@ -1,0 +1,24 @@
+schema_version: "1.0"
+catalogs:
+  - id: self
+    path: checks/self.yaml
+targets:
+  harnesses: []
+  forge: local-nix
+  git_runner: lefthook
+rules:
+  clojure.clj-kondo:
+    mode: error
+    stages:
+      - pre-commit
+      - nix-check
+  markdown.rumdl:
+    mode: error
+    stages:
+      - pre-commit
+      - nix-check
+  shell.no-eval:
+    mode: error
+    stages:
+      - pre-commit
+      - nix-check

@@ -1,0 +1,6 @@
+no_auto_install: true
+pre-commit:
+  jobs:
+    - name: norma-pre-commit
+      run: norma run --stage pre-commit --dir .norma --files {staged_files}
+      stage_fixed: false

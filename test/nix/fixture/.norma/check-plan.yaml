@@ -1,0 +1,40 @@
+schema_version: '1.0'
+stages:
+  nix-check:
+    enforcement_bucket: nix_check
+    fail_policy: fail_closed
+    timeout_ms: 300000
+    tools:
+      ast-grep:
+        autofix: none
+        config_file: sgconfig.yml
+        config_format: yaml
+        rules:
+        - shell.no-eval
+        shared_build_cache: false
+      rumdl:
+        autofix: none
+        config_file: .rumdl.toml
+        config_format: toml
+        rules:
+        - markdown.rumdl
+        shared_build_cache: false
+  pre-commit:
+    enforcement_bucket: local_vcs
+    fail_policy: fail_closed
+    timeout_ms: 30000
+    tools:
+      ast-grep:
+        autofix: none
+        config_file: sgconfig.yml
+        config_format: yaml
+        rules:
+        - shell.no-eval
+        shared_build_cache: false
+      rumdl:
+        autofix: none
+        config_file: .rumdl.toml
+        config_format: toml
+        rules:
+        - markdown.rumdl
+        shared_build_cache: false

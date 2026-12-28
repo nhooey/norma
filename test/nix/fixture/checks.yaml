@@ -1,0 +1,52 @@
+schema_version: "1.0"
+catalog_id: synthetic-consumer
+checks:
+  - rule_id: markdown.rumdl
+    modality: deterministic
+    kind: linter_rule
+    determinism: deterministic
+    sandbox_safe: true
+    cost_class: fast
+    scope: file
+    supports_scopes:
+      - file
+      - repo
+    tool: rumdl
+    fragment:
+      enable:
+        - MD001
+        - MD009
+      disable:
+        - MD013
+      config:
+        exclude:
+          - ".norma/**"
+    default_placement:
+      stages:
+        - pre-commit
+        - nix-check
+      mode: error
+  - rule_id: shell.no-eval
+    modality: deterministic
+    kind: ast_pattern
+    determinism: deterministic
+    sandbox_safe: true
+    cost_class: fast
+    scope: file
+    supports_scopes:
+      - file
+      - repo
+    tool: ast-grep
+    fragment:
+      language: bash
+      severity: error
+      message: Avoid eval in shell scripts.
+      rule:
+        pattern: eval $$$ARGS
+      files:
+        - "scripts/**"
+    default_placement:
+      stages:
+        - pre-commit
+        - nix-check
+      mode: error

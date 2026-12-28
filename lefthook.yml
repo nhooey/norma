@@ -8,6 +8,9 @@ pre-commit:
     - name: treefmt
       run: treefmt --fail-on-change {staged_files}
       stage_fixed: false
+    - name: norma-pre-commit
+      run: norma run --stage pre-commit --dir .norma --files {staged_files}
+      stage_fixed: false
 pre-push:
   jobs:
     - glob:

@@ -1,0 +1,19 @@
+schema_version: "1.0"
+catalogs:
+  - id: fixture
+    path: checks.yaml
+targets:
+  harnesses: []
+  forge: local-nix
+  git_runner: lefthook
+rules:
+  markdown.rumdl:
+    mode: error
+    stages:
+      - pre-commit
+      - nix-check
+  shell.no-eval:
+    mode: error
+    stages:
+      - pre-commit
+      - nix-check
