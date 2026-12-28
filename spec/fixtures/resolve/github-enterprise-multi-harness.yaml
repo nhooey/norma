@@ -1,0 +1,180 @@
+# Multi-harness GitHub Enterprise golden fixture covering all 5 harnesses and all 4 check modalities.
+catalog:
+  schema_version: "1.0"
+  catalog_id: "fixture-github-enterprise"
+  checks:
+    - rule_id: "sec/no-curl-pipe-sh"
+      modality: "deterministic"
+      kind: "command_guard"
+      tool: "command-guard"
+      determinism: "deterministic"
+      sandbox_safe: true
+      cost_class: "instant"
+      scope: "file"
+      supports_scopes:
+        - "file"
+        - "changed_files"
+        - "repo"
+      canonical_tools:
+        - "tool.shell"
+      tags:
+        - "security"
+      fragment:
+        parser: "shell_ast"
+        deny_commands:
+          - "curl"
+        message: "Do not pipe curl output into a shell"
+      default_placement:
+        stages:
+          - "os-sandbox"
+          - "pre-tool"
+          - "merge-gate"
+        mode: "error"
+        on_capability_gap: "fallback_downstream"
+      provenance_ref: "urn:fixture:sec/no-curl-pipe-sh"
+    - rule_id: "py/ruff-up007"
+      modality: "deterministic"
+      kind: "linter_rule"
+      tool: "ruff"
+      determinism: "deterministic"
+      sandbox_safe: true
+      cost_class: "fast"
+      scope: "file"
+      supports_scopes:
+        - "file"
+        - "changed_files"
+        - "repo"
+      autofix: "safe"
+      tags:
+        - "python"
+        - "style"
+      fragment:
+        select:
+          - "UP007"
+      default_placement:
+        stages:
+          - "post-edit"
+          - "pre-commit"
+          - "pr-check"
+        mode: "error"
+    - rule_id: "rust/clippy-pedantic"
+      modality: "deterministic"
+      kind: "linter_rule"
+      tool: "clippy"
+      determinism: "deterministic"
+      sandbox_safe: true
+      cost_class: "medium"
+      scope: "package"
+      tags:
+        - "rust"
+      fragment:
+        lints:
+          unwrap_used: "deny"
+      default_placement:
+        stages:
+          - "pre-push"
+          - "pr-check"
+        mode: "error"
+    - rule_id: "arch/auth-hybrid-review"
+      modality: "hybrid"
+      kind: "hybrid_trigger"
+      tool: "rubric-bundle"
+      determinism: "bounded_nondeterministic"
+      sandbox_safe: false
+      cost_class: "medium"
+      scope: "changed_files"
+      tags:
+        - "architecture"
+      trigger:
+        path_globs:
+          - "src/auth/**"
+      delegate:
+        kind: "prompt_judge"
+        rubric: "Verify every auth boundary checks explicit permissions."
+        verdict_schema:
+          allowed_verdicts:
+            - "pass"
+            - "fail"
+          require_rationale: true
+        failure_policy: "block"
+        token_budget: 2048
+      default_placement:
+        stages:
+          - "turn-end"
+          - "pr-check"
+        mode: "error"
+        max_vetoes: 2
+        on_capability_gap: "fallback_downstream"
+    - rule_id: "qual/holdout-smoke"
+      modality: "inferential"
+      kind: "holdout_scenario"
+      tool: "rubric-bundle"
+      determinism: "probabilistic"
+      sandbox_safe: false
+      cost_class: "slow"
+      scope: "repo"
+      tags:
+        - "quality"
+      holdout_ref: "urn:holdout:suite:auth-smoke-v1"
+      attestation:
+        expected_issuer: "urn:issuer:release-verifier"
+        max_age_hours: 24
+        required_pass_rate: 0.95
+      failure_policy: "block"
+      default_placement:
+        stages:
+          - "pr-check"
+        mode: "error"
+    - rule_id: "sec/prod-human-signoff"
+      modality: "human_gate"
+      kind: "human_approval"
+      tool: "rubric-bundle"
+      determinism: "probabilistic"
+      sandbox_safe: false
+      cost_class: "slow"
+      scope: "repo"
+      tags:
+        - "security"
+      approval_criteria:
+        min_approvals: 2
+        required_roles:
+          - "security-reviewer"
+        require_rationale: true
+        failure_policy: "block"
+      default_placement:
+        stages:
+          - "merge-gate"
+        mode: "error"
+policy:
+  schema_version: "1.0"
+  targets:
+    harnesses:
+      - "antigravity-cli"
+      - "claude-code"
+      - "codex"
+      - "grok-build"
+      - "opencode"
+    forge: "github"
+    git_runner: "lefthook"
+  defaults:
+    mode: "error"
+    root_projection: "extend"
+    shared_build_cache_policy: "warn"
+observed_wiring:
+  claude-code:
+    pre-tool: "verified"
+    post-edit: "verified"
+  codex:
+    os-sandbox: "verified"
+    pre-tool: "verified"
+  lefthook:
+    pre-commit: "verified"
+  github:
+    merge-gate: "verified"
+    pr-check: "verified"
+stage_flags:
+  clippy:
+    pre-push:
+      rustflags: "-D warnings"
+    pr-check:
+      rustflags: "-D warnings -W clippy::pedantic"

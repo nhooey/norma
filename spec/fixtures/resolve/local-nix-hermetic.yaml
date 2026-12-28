@@ -1,0 +1,68 @@
+# Local-Nix hermetic repository golden fixture where local nix-check is the non-bypassable security anchor.
+catalog:
+  schema_version: "1.0"
+  catalog_id: "fixture-local-nix"
+  checks:
+    - rule_id: "sec/nix-statix-guard"
+      modality: "deterministic"
+      kind: "linter_rule"
+      tool: "statix"
+      determinism: "deterministic"
+      sandbox_safe: true
+      cost_class: "fast"
+      scope: "file"
+      supports_scopes:
+        - "file"
+        - "changed_files"
+        - "repo"
+      tags:
+        - "security"
+        - "nix"
+      fragment:
+        disabled: []
+      default_placement:
+        stages:
+          - "post-edit"
+          - "pre-commit"
+          - "nix-check"
+        mode: "error"
+    - rule_id: "clj/kondo-clean"
+      modality: "deterministic"
+      kind: "linter_rule"
+      tool: "clj-kondo"
+      determinism: "deterministic"
+      sandbox_safe: true
+      cost_class: "fast"
+      scope: "file"
+      supports_scopes:
+        - "file"
+        - "changed_files"
+        - "repo"
+      tags:
+        - "clojure"
+      fragment:
+        linters:
+          unused-binding:
+            level: "error"
+      default_placement:
+        stages:
+          - "post-edit"
+          - "pre-commit"
+          - "nix-check"
+        mode: "error"
+policy:
+  schema_version: "1.0"
+  targets:
+    harnesses:
+      - "claude-code"
+      - "codex"
+    forge: "local-nix"
+    git_runner: "lefthook"
+  defaults:
+    mode: "error"
+    root_projection: "sync"
+observed_wiring:
+  local-nix:
+    nix-check: "verified"
+  lefthook:
+    pre-commit: "verified"

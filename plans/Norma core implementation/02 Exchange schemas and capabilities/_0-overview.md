@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - authoritative-schemas-and-offline-export
   - check-catalog-ingestion-and-modalities
