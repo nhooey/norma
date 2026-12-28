@@ -1,0 +1,37 @@
+schema_version: "1.0"
+snapshot_kind: "forge"
+subject_id: "gitlab"
+display_name: "GitLab"
+tier: "ultimate"
+verification_status: "verified"
+fail_policy: "fail_closed"
+provenance_ref: "urn:norma:capabilities:forge:gitlab"
+capabilities:
+  code_owners: true
+  hermetic_nix_check: false
+  merge_queue: true
+  pr_comments: true
+  protected_branches: true
+  required_status_checks: true
+  sarif_upload: false
+  supported_stages:
+    - "pr-check"
+    - "merge-queue"
+    - "periodic"
+  tier_features:
+    free:
+      merge_queue: false
+      required_status_checks: true
+      sarif_upload: false
+    ultimate:
+      merge_queue: true
+      required_status_checks: true
+      sarif_upload: false
+bypass_surfaces:
+  - "maintainer_push_override"
+gaps:
+  - code: "forge.no_native_sarif_upload"
+    message: "GitLab uses native SAST JSON reports rather than direct OASIS SARIF 2.1.0 ingestion"
+    mitigation: "Emit markdown-comment or convert SARIF report"
+    severity: "low"
+    stage: "pr-check"

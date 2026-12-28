@@ -1,0 +1,19 @@
+schema_version: "1.0"
+snapshot_kind: "forge"
+subject_id: "github"
+display_name: "GitHub Free"
+tier: "free"
+verification_status: "verified"
+fail_policy: "fail_closed"
+capabilities:
+  merge_queue: false
+  protected_branches: true
+  required_status_checks: true
+  sarif_upload: true
+bypass_surfaces:
+  - "admin_branch_protection_override"
+gaps:
+  - code: "forge.free_no_merge_queue"
+    message: "GitHub Free tier does not include merge queues"
+    severity: "medium"
+    stage: "merge-queue"

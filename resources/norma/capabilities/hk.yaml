@@ -1,0 +1,20 @@
+schema_version: "1.0"
+snapshot_kind: "git_runner"
+subject_id: "hk"
+display_name: "hk"
+tier: "standard"
+verification_status: "partial"
+fail_policy: "fail_closed"
+provenance_ref: "urn:norma:capabilities:git_runner:hk"
+capabilities:
+  config_file: "hk.pkl"
+  no_auto_install: true
+  parallel_jobs: true
+  stage_fixed: false
+  supported_stages:
+    - "pre-commit"
+    - "pre-push"
+bypass_surfaces:
+  - "git_no_verify"
+  - "core_hooks_path_override"
+gaps: []

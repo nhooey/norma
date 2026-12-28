@@ -1,0 +1,16 @@
+{
+  "bypass_surfaces": [],
+  "capabilities": {
+    "hermetic_nix_check": true,
+    "merge_queue": false,
+    "sarif_upload": false
+  },
+  "display_name": "Custom Forge",
+  "fail_policy": "fail_closed",
+  "gaps": [],
+  "schema_version": "1.0",
+  "snapshot_kind": "forge",
+  "subject_id": "custom-forge",
+  "tier": "internal",
+  "verification_status": "unverified"
+}

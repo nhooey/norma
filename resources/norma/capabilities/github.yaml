@@ -1,0 +1,32 @@
+schema_version: "1.0"
+snapshot_kind: "forge"
+subject_id: "github"
+display_name: "GitHub"
+tier: "enterprise"
+verification_status: "verified"
+fail_policy: "fail_closed"
+provenance_ref: "urn:norma:capabilities:forge:github"
+capabilities:
+  code_owners: true
+  hermetic_nix_check: false
+  merge_queue: true
+  pr_comments: true
+  protected_branches: true
+  required_status_checks: true
+  sarif_upload: true
+  supported_stages:
+    - "pr-check"
+    - "merge-queue"
+    - "periodic"
+  tier_features:
+    enterprise:
+      merge_queue: true
+      required_status_checks: true
+      sarif_upload: true
+    free:
+      merge_queue: false
+      required_status_checks: true
+      sarif_upload: true
+bypass_surfaces:
+  - "admin_branch_protection_override"
+gaps: []

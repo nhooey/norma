@@ -1,0 +1,22 @@
+schema_version: 1
+harness: mock-harness
+tools:
+  tool.shell:
+    verification_status: verified
+    mappings:
+      - native_name: run_shell
+        argument_paths:
+          command: cmd
+  tool.file_write:
+    verification_status: unverified
+    mappings:
+      - native_name: apply_patch
+        argument_paths:
+          patch: body
+    notes: Combined write/edit patch tool; unverified claim must never be promoted.
+  tool.file_edit:
+    verification_status: partial
+    mappings:
+      - native_name: apply_patch
+        argument_paths:
+          patch: body

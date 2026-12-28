@@ -1,0 +1,20 @@
+schema_version: "1.0"
+snapshot_kind: "git_runner"
+subject_id: "native_git"
+display_name: "Native Git Hooks"
+tier: "standard"
+verification_status: "verified"
+fail_policy: "fail_closed"
+provenance_ref: "urn:norma:capabilities:git_runner:native_git"
+capabilities:
+  config_file: ".git/hooks"
+  no_auto_install: true
+  parallel_jobs: false
+  stage_fixed: false
+  supported_stages:
+    - "pre-commit"
+    - "pre-push"
+bypass_surfaces:
+  - "git_no_verify"
+  - "core_hooks_path_override"
+gaps: []

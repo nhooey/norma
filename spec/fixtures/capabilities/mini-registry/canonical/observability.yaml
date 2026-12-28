@@ -1,0 +1,4 @@
+schema_version: 1
+telemetry:
+  telemetry.otel_metrics:
+    description: OTel metrics export.
