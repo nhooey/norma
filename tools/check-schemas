@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+set -euo pipefail
+
+export HOME="${TMPDIR}/home"
+mkdir -p "${HOME}"
+
+expected_schemas=(
+  "defs"
+  "check-fragments"
+  "norma-policy"
+  "capability-snapshot"
+  "check-plan"
+  "effective-enforcement"
+  "stage-report"
+  "config"
+)
+
+# 1. Verify all 8 exported .schema.json files exist, use $defs, and have zero remote $id URIs.
+for name in "${expected_schemas[@]}"; do
+  schema_file="${schemas}/${name}.schema.json"
+  if [[ ! -f "${schema_file}" ]]; then
+    echo "FAIL: missing exported schema ${schema_file}" >&2
+    exit 1
+  fi
+
+  if jq -e 'has("definitions")' "${schema_file}" >/dev/null; then
+    echo "FAIL: ${schema_file} uses Draft-07 'definitions' instead of Draft 2020-12 '\$defs'" >&2
+    exit 1
+  fi
+
+  if jq -e '[.. | objects | (."$id"? // .id?) | select(type == "string") | test("https?://"; "i")] | any' "${schema_file}" >/dev/null; then
+    echo "FAIL: ${schema_file} contains a forbidden remote http:// or https:// \$id" >&2
+    exit 1
+  fi
+done
+
+# 2. Validate shipped resources/norma/defaults.yaml against config.schema.json.
+check-jsonschema --schemafile "${schemas}/config.schema.json" "${defaultsYaml}"
+
+# 3. Validate every golden valid and invalid YAML 1.2 and JSON fixture offline.
+artifact_schemas=(
+  "check-fragments"
+  "norma-policy"
+  "capability-snapshot"
+  "check-plan"
+  "effective-enforcement"
+  "stage-report"
+  "config"
+)
+
+shopt -s nullglob
+
+for name in "${artifact_schemas[@]}"; do
+  schema_file="${schemas}/${name}.schema.json"
+  valid_files=("${fixtures}/${name}/valid/"*.yaml "${fixtures}/${name}/valid/"*.json)
+  invalid_files=("${fixtures}/${name}/invalid/"*.yaml "${fixtures}/${name}/invalid/"*.json)
+
+  if [[ "${#valid_files[@]}" -eq 0 ]]; then
+    echo "FAIL: no valid fixtures found for ${name}" >&2
+    exit 1
+  fi
+
+  if [[ "${#invalid_files[@]}" -eq 0 ]]; then
+    echo "FAIL: no invalid fixtures found for ${name}" >&2
+    exit 1
+  fi
+
+  for f in "${valid_files[@]}"; do
+    check-jsonschema --schemafile "${schema_file}" "${f}"
+  done
+
+  for f in "${invalid_files[@]}"; do
+    if check-jsonschema --schemafile "${schema_file}" "${f}" >/dev/null 2>&1; then
+      echo "FAIL: invalid fixture unexpectedly passed ${name}.schema.json: ${f}" >&2
+      exit 1
+    fi
+  done
+done
+
+if [[ -n "${out:-}" ]]; then
+  touch "${out}"
+fi

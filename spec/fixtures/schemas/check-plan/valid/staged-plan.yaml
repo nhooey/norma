@@ -1,0 +1,46 @@
+schema_version: "1.0"
+policy_digest: "sha256:abcdef0123456789"
+provenance_ref: "urn:provenance:plan:repo"
+stages:
+  pre-commit:
+    enforcement_bucket: "local_vcs"
+    timeout_ms: 30000
+    fail_policy: "fail_closed"
+    tools:
+      ruff:
+        config_file: ".norma/stages/pre-commit/ruff.toml"
+        config_format: "toml"
+        rules:
+          - "python.ruff.up007"
+        autofix: "safe"
+        shared_build_cache: false
+  turn-end:
+    enforcement_bucket: "in_loop"
+    timeout_ms: 20000
+    fail_policy: "fail_open"
+    max_vetoes: 2
+    tools:
+      rubric-bundle:
+        config_file: ".norma/stages/turn-end/rubrics.yaml"
+        config_format: "yaml"
+        rules:
+          - "quality.inferential.clarity-judge"
+        autofix: "none"
+        shared_build_cache: false
+root_projections:
+  - tool: "ruff"
+    target_path: "ruff.toml"
+    strategy: "extend"
+    source_config: ".norma/stages/post-edit/ruff.toml"
+fallbacks:
+  - rule_id: "shell.guard.no-rm-rf-root"
+    from_stage: "os-sandbox"
+    to_stage: "pre-tool"
+    action: "fallback_downstream"
+    reason: "Harness lacks native OS sandbox"
+diagnostics:
+  - code: "plan.bypassable_only_gate"
+    severity: "warning"
+    message: "Rule has no non-bypassable anchor stage"
+    rule_id: "quality.inferential.clarity-judge"
+    stage: "turn-end"

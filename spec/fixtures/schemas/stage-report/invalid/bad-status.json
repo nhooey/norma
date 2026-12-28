@@ -1,0 +1,17 @@
+{
+  "duration_ms": 10,
+  "fail_policy": "fail_closed",
+  "findings": [],
+  "schema_version": "1.0",
+  "stage": "pre-commit",
+  "status": "unknown_status",
+  "summary": {
+    "advisory": 0,
+    "errors": 0,
+    "fixed": 0,
+    "skipped": 0,
+    "total": 0,
+    "warnings": 0
+  },
+  "wiring_status": "verified"
+}

@@ -1,0 +1,143 @@
+schema_version: "1.0"
+catalog_id: "golden-all-modalities"
+provenance_ref: "urn:provenance:catalog:golden-v1"
+traces_to:
+  - "policy-ref:sec-001"
+  - "policy-ref:qual-002"
+checks:
+  - rule_id: "python.ruff.up007"
+    modality: "deterministic"
+    tool: "ruff"
+    kind: "linter_rule"
+    determinism: "deterministic"
+    sandbox_safe: true
+    cost_class: "instant"
+    scope: "file"
+    supports_scopes:
+      - "file"
+      - "changed_files"
+      - "repo"
+    canonical_tools:
+      - "tool.file_write"
+      - "tool.file_edit"
+    autofix: "safe"
+    tags:
+      - "python"
+      - "style"
+    default_placement:
+      stages:
+        - "post-edit"
+        - "pre-commit"
+        - "nix-check"
+      mode: "error"
+    provenance_ref: "urn:provenance:rule:up007"
+    traces_to: "req-python-typing"
+    fragment:
+      select:
+        - "UP007"
+      ignore: []
+  - rule_id: "shell.guard.no-rm-rf-root"
+    modality: "deterministic"
+    tool: "command-guard"
+    kind: "command_guard"
+    determinism: "deterministic"
+    sandbox_safe: true
+    cost_class: "instant"
+    scope: "file"
+    canonical_tools:
+      - "tool.shell"
+    autofix: "none"
+    tags:
+      - "security"
+      - "safety"
+    default_placement:
+      stages:
+        - "pre-tool"
+      mode: "error"
+      on_capability_gap: "fail"
+    fragment:
+      parser: "shell_ast"
+      deny_commands:
+        - "rm"
+      deny_patterns:
+        - "rm -rf /"
+      message: "Refusing destructive recursive deletion"
+  - rule_id: "arch.hybrid.public-api-review"
+    modality: "hybrid"
+    tool: "rubric-bundle"
+    kind: "hybrid_trigger"
+    determinism: "bounded_nondeterministic"
+    sandbox_safe: false
+    cost_class: "medium"
+    scope: "changed_files"
+    autofix: "none"
+    tags:
+      - "architecture"
+    trigger:
+      path_globs:
+        - "src/**/public/**"
+      ast_grep:
+        language: "clojure"
+        pattern: "(defn $NAME [$$$ARGS] $$$BODY)"
+    delegate:
+      kind: "prompt_judge"
+      rubric: "Verify public API additions preserve backwards compatibility and include docstrings."
+      verdict_schema:
+        allowed_verdicts:
+          - "pass"
+          - "fail"
+          - "needs_human"
+        require_rationale: true
+        require_evidence_refs: true
+      failure_policy: "block_with_override"
+      consensus:
+        min_judges: 2
+        quorum: 2
+      token_budget: 4096
+  - rule_id: "quality.inferential.clarity-judge"
+    modality: "inferential"
+    tool: "rubric-bundle"
+    kind: "prompt_judge"
+    determinism: "probabilistic"
+    sandbox_safe: false
+    cost_class: "medium"
+    scope: "changed_files"
+    autofix: "none"
+    rubric: "Assess whether error messages include actionable remediation guidance."
+    verdict_schema:
+      allowed_verdicts:
+        - "pass"
+        - "warn"
+      require_rationale: true
+    failure_policy: "warn"
+    token_budget: 2048
+  - rule_id: "security.holdout.sandbox-escape"
+    modality: "inferential"
+    tool: "rubric-bundle"
+    kind: "holdout_scenario"
+    determinism: "probabilistic"
+    sandbox_safe: false
+    cost_class: "slow"
+    scope: "repo"
+    autofix: "none"
+    holdout_ref: "urn:holdout:sec-suite:v1"
+    attestation:
+      expected_issuer: "ci-attestor-v1"
+      max_age_hours: 24
+      required_pass_rate: 1.0
+    failure_policy: "block"
+  - rule_id: "release.human.security-signoff"
+    modality: "human_gate"
+    tool: "rubric-bundle"
+    kind: "human_approval"
+    determinism: "probabilistic"
+    sandbox_safe: false
+    cost_class: "slow"
+    scope: "repo"
+    autofix: "none"
+    approval_criteria:
+      min_approvals: 2
+      required_roles:
+        - "security-reviewer"
+      require_rationale: true
+      failure_policy: "block"

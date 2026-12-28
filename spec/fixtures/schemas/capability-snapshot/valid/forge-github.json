@@ -1,0 +1,17 @@
+{
+  "bypass_surfaces": [],
+  "capabilities": {
+    "merge_queue": true,
+    "protected_branches": true,
+    "required_status_checks": true,
+    "sarif_upload": true
+  },
+  "display_name": "GitHub",
+  "fail_policy": "fail_closed",
+  "gaps": [],
+  "schema_version": "1.0",
+  "snapshot_kind": "forge",
+  "subject_id": "github",
+  "tier": "enterprise",
+  "verification_status": "verified"
+}

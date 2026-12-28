@@ -1,0 +1,84 @@
+{
+  "compatibility": {
+    "cost_order": [
+      "instant"
+    ],
+    "modalities": {
+      "deterministic": {
+        "allowed_determinism": [
+          "deterministic"
+        ],
+        "default_determinism": "deterministic",
+        "default_enforcement_strength": "deterministic",
+        "fail_open_enforcement_strength": "bypassable_deterministic",
+        "sandbox_safe_allowed": true
+      }
+    },
+    "scope_order": [
+      "repo"
+    ]
+  },
+  "fallback_ladders": {
+    "capability_layers": [
+      "nix_check"
+    ],
+    "security_anchors": [
+      "nix-check"
+    ],
+    "stage_downstream": [
+      "nix-check"
+    ]
+  },
+  "limits": {
+    "default_inferential_token_budget": 4096,
+    "default_stage_timeout_ms": 30000,
+    "default_turn_end_max_vetoes": 2,
+    "hook_stage_timeout_ms": 4500,
+    "max_autofix_lock_wait_ms": 5000,
+    "max_fallback_hops": 8,
+    "max_input_bytes": 1048576,
+    "max_parallel_tools": 4,
+    "max_turn_end_max_vetoes": 10
+  },
+  "output": {
+    "dir": ".norma",
+    "format": "xml",
+    "report_format": "json",
+    "root_projection": "none"
+  },
+  "policy": {
+    "default_autofix": "none",
+    "default_cost_class": "fast",
+    "default_enforcement_mode": "error",
+    "default_fail_policy": "fail_open",
+    "default_on_capability_gap": "fail",
+    "default_scope": "file",
+    "default_wiring_status": "unverified",
+    "require_non_bypassable_security_anchor": true,
+    "security_on_capability_gap": "fail",
+    "shared_build_cache_policy": "warn"
+  },
+  "schema_version": "1.0",
+  "stages": {
+    "nix-check": {
+      "allowed_determinism": [
+        "deterministic"
+      ],
+      "allowed_modalities": [
+        "deterministic"
+      ],
+      "allowed_scopes": [
+        "repo"
+      ],
+      "default_fail_policy": "fail_closed",
+      "enforcement_bucket": "nix_check",
+      "layer": "nix_check",
+      "max_cost_class": "instant",
+      "non_bypassable": true,
+      "requires_max_vetoes": false,
+      "sandbox_required": true,
+      "timeout_ms": 300000
+    }
+  },
+  "targets": {}
+}

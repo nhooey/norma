@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+set -euo pipefail
+
+jar_src="$(cat "${normaJvm}/nix-support/jar-path")"
+mkdir -p "${out}"
+"${pinnedJdk}/bin/java" -cp "${jar_src}" clojure.main -m norma.schema.json-schema --out "${out}"

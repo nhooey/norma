@@ -1,0 +1,75 @@
+schema_version: "1.0"
+output:
+  dir: ".norma"
+  format: "yaml"
+  report_format: "human"
+  root_projection: "none"
+policy:
+  default_enforcement_mode: "error"
+  default_wiring_status: "unverified"
+  default_fail_policy: "fail_open"
+  default_on_capability_gap: "fail"
+  security_on_capability_gap: "fail"
+  require_non_bypassable_security_anchor: true
+  shared_build_cache_policy: "warn"
+  default_autofix: "none"
+  default_scope: "file"
+  default_cost_class: "fast"
+limits:
+  max_input_bytes: 1048576
+  default_stage_timeout_ms: 30000
+  hook_stage_timeout_ms: 4500
+  default_turn_end_max_vetoes: 2
+  max_turn_end_max_vetoes: 10
+  max_fallback_hops: 8
+  max_autofix_lock_wait_ms: 5000
+  max_parallel_tools: 4
+  default_inferential_token_budget: 4096
+fallback_ladders:
+  capability_layers:
+    - "nix_check"
+  stage_downstream:
+    - "nix-check"
+  security_anchors:
+    - "nix-check"
+compatibility:
+  cost_order:
+    - "instant"
+    - "fast"
+  scope_order:
+    - "file"
+    - "repo"
+  modalities:
+    deterministic:
+      default_determinism: "deterministic"
+      allowed_determinism:
+        - "deterministic"
+      sandbox_safe_allowed: true
+      default_enforcement_strength: "deterministic"
+      fail_open_enforcement_strength: "bypassable_deterministic"
+stages:
+  nix-check:
+    layer: "nix_check"
+    enforcement_bucket: "nix_check"
+    sandbox_required: true
+    max_cost_class: "fast"
+    allowed_modalities:
+      - "deterministic"
+    allowed_determinism:
+      - "deterministic"
+    allowed_scopes:
+      - "repo"
+    default_fail_policy: "fail_closed"
+    non_bypassable: true
+    requires_max_vetoes: false
+    timeout_ms: 300000
+targets:
+  ruff:
+    modality: "deterministic"
+    config_format: "toml"
+    config_file: "ruff.toml"
+    shared_build_cache: false
+    sandbox_safe: true
+    supports_root_projection: true
+    default_stages:
+      - "nix-check"

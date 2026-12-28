@@ -1,0 +1,79 @@
+schema_version: "1.0"
+provenance_ref: "urn:provenance:effective:repo"
+traces_to:
+  - "policy-ref:sec-001"
+targets:
+  claude-code:
+    in_loop:
+      - rule_id: "shell.guard.no-rm-rf-root"
+        stage: "pre-tool"
+        tool: "command-guard"
+        mode: "error"
+        wiring_status: "verified"
+        fail_policy: "fail_open"
+        enforcement_strength: "bypassable_deterministic"
+        capability_gaps:
+          - code: "hook.fail_open"
+            severity: "high"
+            message: "PreToolUse hook fails open on timeout"
+            stage: "pre-tool"
+        bypass_surfaces:
+          - "hook_timeout_fail_open"
+    local_vcs:
+      - rule_id: "python.ruff.up007"
+        stage: "pre-commit"
+        tool: "ruff"
+        mode: "error"
+        wiring_status: "verified"
+        fail_policy: "fail_closed"
+        enforcement_strength: "deterministic"
+        capability_gaps: []
+        bypass_surfaces:
+          - "git_no_verify"
+    nix_check:
+      - rule_id: "python.ruff.up007"
+        stage: "nix-check"
+        tool: "ruff"
+        mode: "error"
+        wiring_status: "verified"
+        fail_policy: "fail_closed"
+        enforcement_strength: "deterministic"
+        capability_gaps: []
+        bypass_surfaces: []
+    forge_gate: []
+    periodic: []
+rule_summary:
+  python.ruff.up007:
+    highest_strength: "deterministic"
+    enforced_buckets:
+      - "local_vcs"
+      - "nix_check"
+    wiring_status: "verified"
+    fail_policy: "fail_closed"
+    has_non_bypassable_anchor: true
+    capability_gaps: []
+    bypass_surfaces: []
+    provenance_ref: "urn:provenance:rule:up007"
+    traces_to: "req-python-typing"
+  shell.guard.no-rm-rf-root:
+    highest_strength: "bypassable_deterministic"
+    enforced_buckets:
+      - "in_loop"
+    wiring_status: "verified"
+    fail_policy: "fail_open"
+    has_non_bypassable_anchor: false
+    capability_gaps:
+      - code: "hook.fail_open"
+        severity: "high"
+        message: "PreToolUse hook fails open on timeout"
+        stage: "pre-tool"
+    bypass_surfaces:
+      - "hook_timeout_fail_open"
+capability_gaps:
+  - code: "hook.fail_open"
+    severity: "high"
+    message: "PreToolUse hook fails open on timeout"
+    stage: "pre-tool"
+bypass_surfaces:
+  - "hook_timeout_fail_open"
+  - "git_no_verify"

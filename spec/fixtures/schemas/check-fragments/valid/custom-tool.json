@@ -1,0 +1,25 @@
+{
+  "catalog_id": "custom-tool-catalog",
+  "checks": [
+    {
+      "autofix": "none",
+      "cost_class": "fast",
+      "determinism": "deterministic",
+      "fragment": {
+        "custom_option": true,
+        "rules": [
+          "no-raw-sql"
+        ],
+        "severity": "error"
+      },
+      "kind": "custom",
+      "modality": "deterministic",
+      "provenance_ref": "urn:provenance:custom:sql-guard",
+      "rule_id": "sql.custom.no-raw-sql",
+      "sandbox_safe": true,
+      "scope": "file",
+      "tool": "my-custom-sql-linter"
+    }
+  ],
+  "schema_version": "1.0"
+}
