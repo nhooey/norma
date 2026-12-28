@@ -5,8 +5,8 @@ Run `plans status` for rollups and `plans ready` for unblocked work waves.
 
 ## Active plans
 
-| Plan | Kind | Essence |
-| --- | --- | --- |
+| Plan                                                                      | Kind                     | Essence                                                                                                                                                                                    |
+| ------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [Norma core implementation](Norma%20core%20implementation/_0-overview.md) | Greenfield feature / app | Build the Clojure and YAML 1.2 check-policy composer, capability-aware stage resolver, staged native tool config emitters, thin stage runner, and composable Nix flake module for `norma`. |
 
 ## Boundaries & cross-plan order

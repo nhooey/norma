@@ -1,0 +1,4 @@
+{:output {:progress false}
+ :linters {:unresolved-symbol {:level :error}
+           :unused-binding {:level :warning}
+           :unused-namespace {:level :warning}}}

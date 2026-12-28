@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+set -euo pipefail
+
+work="${TMPDIR}/work"
+cp -rL "${src}" "${work}"
+chmod -R u+w "${work}"
+
+export HOME="${TMPDIR}/home"
+mkdir -p "${HOME}/.m2" "${HOME}/.gitlibs" "${HOME}/.clojure"
+cp -rL "${depsCache}/.m2/repository" "${HOME}/.m2/repository"
+chmod -R u+w "${HOME}/.m2/repository"
+ln -s "${depsCache}/.gitlibs/libs" "${HOME}/.gitlibs/libs"
+ln -s "${depsCache}/.gitlibs/_repos" "${HOME}/.gitlibs/_repos"
+ln -s "${depsCache}/.clojure/deps.edn" "${HOME}/.clojure/deps.edn"
+ln -s "${depsCache}/.clojure/tools" "${HOME}/.clojure/tools"
+
+export CLJ_CONFIG="${HOME}/.clojure"
+export CLJ_CACHE="${TMPDIR}/cp_cache"
+export GITLIBS="${HOME}/.gitlibs"
+export JAVA_TOOL_OPTIONS="-Duser.home=${HOME}"
+
+clojure -Scp "" -Spath >/dev/null 2>&1 || true
+cd "${work}"
+clojure -M:test
+touch "${out}"

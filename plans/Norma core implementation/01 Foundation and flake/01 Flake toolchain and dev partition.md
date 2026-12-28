@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 touches:
   - flake.nix
   - flake.lock

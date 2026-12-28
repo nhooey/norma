@@ -1,0 +1,185 @@
+{
+  inputs,
+  ...
+}:
+{
+  imports = [
+    inputs.devshell.flakeModule
+    inputs.nix-dev-modules.flakeModules.default
+    inputs.treefmt-nix.flakeModule
+  ];
+
+  perSystem =
+    {
+      config,
+      lib,
+      pkgs,
+      system,
+      ...
+    }:
+    let
+      toolchain = import ../nix/toolchain.nix { inherit pkgs; };
+      inherit (toolchain) pinnedJdk pinnedClojure;
+      cljPkgs = pkgs.extend inputs.clj-nix.overlays.default;
+
+      depsCache = cljPkgs.mk-deps-cache {
+        clojure = pinnedClojure;
+        jdk = pinnedJdk;
+        lockfile = ../deps-lock.json;
+      };
+
+      cljSrc = lib.fileset.toSource {
+        root = ../.;
+        fileset = lib.fileset.unions [
+          ../deps.edn
+          ../tests.edn
+          ../.cljfmt.edn
+          ../.clj-kondo
+          ../resources
+          ../src
+          ../test
+          ../tools
+        ];
+      };
+    in
+    {
+      clojureRepl = {
+        enable = true;
+        aliases = "-M:test:dev";
+        clojurePackage = pinnedClojure;
+        junit = {
+          enable = true;
+          projectName = "norma";
+        };
+      };
+
+      nixPerf = {
+        enable = true;
+        projectName = "norma";
+        devShell.name = "default";
+        gitPerf = {
+          enable = true;
+          junit.command = "tests-junit";
+        };
+      };
+
+      nixDevModules = {
+        devFlakeInputShadowing.enable = true;
+        flakeLockHygiene.enable = true;
+
+        lefthook = {
+          enable = true;
+          root = ../.;
+          noAutoInstall = true;
+          prePush = {
+            clojure.enable = true;
+            nix.enable = true;
+            plans.enable = true;
+          };
+        };
+
+        plansCheck = {
+          enable = true;
+          root = ../.;
+          plansPackage = inputs.declarative-plans.packages.${system}.plans;
+        };
+
+        treefmtPresets = {
+          enable = true;
+          yaml = true;
+          markdownSentencePerLinePkg = inputs.document-skills.packages.${system}.markdown-sentence-per-line;
+        };
+      };
+
+      treefmt.programs.cljfmt.enable = true;
+
+      checks = {
+        clj-kondo = pkgs.runCommand "norma-clj-kondo" {
+          src = cljSrc;
+          nativeBuildInputs = [ pkgs.clj-kondo ];
+        } (builtins.readFile ../tools/check-clj-kondo);
+
+        tests = pkgs.runCommand "norma-tests" {
+          inherit depsCache;
+          src = cljSrc;
+          nativeBuildInputs = [
+            pinnedClojure
+            pinnedJdk
+          ];
+        } (builtins.readFile ../tools/check-tests);
+      };
+
+      devshells.default = {
+        devshell = {
+          name = "norma";
+          motd = ''
+            {bold}{14}Entering norma dev shell{reset}
+            Run {bold}menu{reset} to list available commands.
+          '';
+          startup.link-jdk.text = ''
+            ln -sfn ${pinnedJdk} "$PRJ_ROOT/nix-jdk"
+          '';
+        };
+
+        packages = [
+          cljPkgs.deps-lock
+          config.treefmt.build.wrapper
+          inputs.declarative-plans.packages.${system}.plans
+          pkgs.babashka
+          pkgs.check-jsonschema
+          pkgs.cljfmt
+          pkgs.git
+          pkgs.jq
+          pkgs.shfmt
+        ];
+
+        commands = [
+          # build
+          {
+            category = "build";
+            command = ''nix build .#norma-graal "$@"'';
+            help = "Build the GraalVM native-image norma package";
+            name = "build-graal";
+          }
+          {
+            category = "build";
+            command = ''nix build .#norma-jvm "$@"'';
+            help = "Build the base AOT uberjar norma package";
+            name = "build-jvm";
+          }
+          {
+            category = "build";
+            command = ''nix build .#norma-leyden "$@"'';
+            help = "Build the JDK 25 Project Leyden AOT cache norma package";
+            name = "build-leyden";
+          }
+
+          # dev
+          {
+            category = "dev";
+            command = "clj-kondo --lint src test";
+            help = "Lint Clojure source and test namespaces";
+            name = "lint";
+          }
+          {
+            category = "dev";
+            command = "clojure -M:test";
+            help = "Run Kaocha tests with profiling timings";
+            name = "tests";
+          }
+          {
+            category = "dev";
+            command = ''exec "$PRJ_ROOT/tools/update-deps" "$@"'';
+            help = "Regenerate deps-lock.json from deps.edn";
+            name = "update-deps";
+          }
+          {
+            category = "dev";
+            command = "nix flake update";
+            help = "Update root flake.lock inputs";
+            name = "update-flake";
+          }
+        ];
+      };
+    };
+}
