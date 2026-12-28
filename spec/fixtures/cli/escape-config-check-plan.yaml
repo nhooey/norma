@@ -1,0 +1,14 @@
+schema_version: "1.0"
+stages:
+  pre-tool:
+    enforcement_bucket: in_loop
+    timeout_ms: 5000
+    fail_policy: fail_closed
+    tools:
+      command-guard:
+        config_file: ../../../etc/passwd
+        config_format: yaml
+        rules:
+          - shell.no-force-push
+        autofix: none
+        shared_build_cache: false

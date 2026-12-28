@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+set -euo pipefail
+
+# Standalone runtime conformance check comparing targetBin against referenceBin
+# (norma-jvm) across CLI subcommands, stdout, stderr, exit codes, and emitted files.
+
+ref_bin="${referenceBin:?referenceBin must be set}"
+tgt_bin="${targetBin:?targetBin must be set}"
+fixtures_dir="${cliFixtures:?cliFixtures must be set}"
+
+work_root="${TMPDIR:-/tmp}/norma-conformance-cli.$$"
+trap 'rm -rf "${work_root}"' EXIT
+mkdir -p "${work_root}/ref-repo" "${work_root}/tgt-repo" "${work_root}/ref-schemas" "${work_root}/tgt-schemas"
+
+setup_repo() {
+  local dir="$1"
+  mkdir -p "${dir}/.claude"
+  cp "${fixtures_dir}/conformance-policy.yaml" "${dir}/norma.yaml"
+  cp "${fixtures_dir}/conformance-catalog.yaml" "${dir}/checks.yaml"
+  cp "${fixtures_dir}/lefthook.yml" "${dir}/lefthook.yml"
+  cp "${fixtures_dir}/conformance-claude-settings.json" "${dir}/.claude/settings.json"
+  chmod u+w "${dir}/norma.yaml" "${dir}/checks.yaml" "${dir}/lefthook.yml" "${dir}/.claude/settings.json"
+}
+
+setup_repo "${work_root}/ref-repo"
+setup_repo "${work_root}/tgt-repo"
+
+compare_cmd() {
+  local label="$1"
+  local expected_exit="$2"
+  shift 2
+
+  local ref_out="${work_root}/ref.out"
+  local ref_err="${work_root}/ref.err"
+  local tgt_out="${work_root}/tgt.out"
+  local tgt_err="${work_root}/tgt.err"
+  local ref_rc=0
+  local tgt_rc=0
+
+  set +e
+  "${ref_bin}" "$@" > "${ref_out}" 2> "${ref_err}" < /dev/null
+  ref_rc=$?
+  "${tgt_bin}" "$@" > "${tgt_out}" 2> "${tgt_err}" < /dev/null
+  tgt_rc=$?
+  set -e
+
+  if [[ "${ref_rc}" -ne "${expected_exit}" || "${tgt_rc}" -ne "${expected_exit}" ]]; then
+    echo "FAIL [${label}]: exit code mismatch (expected=${expected_exit} ref=${ref_rc} tgt=${tgt_rc})" >&2
+    cat "${tgt_err}" >&2
+    exit 1
+  fi
+  if ! diff -u "${ref_out}" "${tgt_out}"; then
+    echo "FAIL [${label}]: stdout mismatch between reference and target" >&2
+    exit 1
+  fi
+  if ! diff -u "${ref_err}" "${tgt_err}"; then
+    echo "FAIL [${label}]: stderr mismatch between reference and target" >&2
+    exit 1
+  fi
+}
+
+compare_repo_cmd() {
+  local label="$1"
+  local expected_exit="$2"
+  shift 2
+
+  local ref_out="${work_root}/ref.out"
+  local ref_err="${work_root}/ref.err"
+  local tgt_out="${work_root}/tgt.out"
+  local tgt_err="${work_root}/tgt.err"
+  local ref_rc=0
+  local tgt_rc=0
+
+  set +e
+  "${ref_bin}" "$@" --repo "${work_root}/ref-repo" > "${ref_out}" 2> "${ref_err}" < /dev/null
+  ref_rc=$?
+  "${tgt_bin}" "$@" --repo "${work_root}/tgt-repo" > "${tgt_out}" 2> "${tgt_err}" < /dev/null
+  tgt_rc=$?
+  set -e
+
+  if [[ "${ref_rc}" -ne "${expected_exit}" || "${tgt_rc}" -ne "${expected_exit}" ]]; then
+    echo "FAIL [${label}]: exit code mismatch (expected=${expected_exit} ref=${ref_rc} tgt=${tgt_rc})" >&2
+    echo "--- ref stderr ---" >&2
+    cat "${ref_err}" >&2
+    echo "--- tgt stderr ---" >&2
+    cat "${tgt_err}" >&2
+    exit 1
+  fi
+  if ! diff -u "${ref_out}" "${tgt_out}"; then
+    echo "FAIL [${label}]: stdout mismatch between reference and target" >&2
+    exit 1
+  fi
+  if ! diff -u "${ref_err}" "${tgt_err}"; then
+    echo "FAIL [${label}]: stderr mismatch between reference and target" >&2
+    exit 1
+  fi
+}
+
+echo "Checking basic CLI conformance..."
+compare_cmd "version" 0 --version
+compare_cmd "help" 0 --help
+compare_cmd "targets-list-human" 0 targets list --format human
+compare_cmd "targets-list-json" 0 targets list --format json
+compare_cmd "targets-list-yaml" 0 targets list --format yaml
+compare_cmd "config-show-yaml" 0 config show --defaults --format yaml
+compare_cmd "config-show-json" 0 config show --defaults --format json
+compare_cmd "unknown-flag" 2 --unknown-flag
+
+echo "Checking schema export conformance..."
+"${ref_bin}" schema export --out "${work_root}/ref-schemas" > /dev/null < /dev/null
+"${tgt_bin}" schema export --out "${work_root}/tgt-schemas" > /dev/null < /dev/null
+diff -ru "${work_root}/ref-schemas" "${work_root}/tgt-schemas"
+
+echo "Checking resolve, check, explain, audit-wiring, verify conformance..."
+compare_repo_cmd "resolve" 0 resolve --policy norma.yaml --catalog checks.yaml --out .norma --format human
+diff -ru "${work_root}/ref-repo/.norma" "${work_root}/tgt-repo/.norma"
+
+compare_repo_cmd "check-clean" 0 check --policy norma.yaml --catalog checks.yaml --dir .norma --format human
+compare_repo_cmd "explain-human" 0 explain --policy norma.yaml --catalog checks.yaml --format human
+compare_repo_cmd "explain-json" 0 explain --policy norma.yaml --catalog checks.yaml --format json
+compare_repo_cmd "audit-wiring" 0 audit-wiring --policy norma.yaml --catalog checks.yaml --format json
+compare_repo_cmd "verify" 0 verify --policy norma.yaml --catalog checks.yaml --dir .norma --format json
+
+echo "Checking run --stage pre-tool conformance..."
+compare_repo_cmd "run-allow" 0 run --stage pre-tool --command "git status" --format json
+compare_repo_cmd "run-deny-evasion" 1 run --stage pre-tool --command "bash -c 'git push --force'" --format json
+compare_repo_cmd "run-sarif" 1 run --stage pre-tool --command "git push --force" --format sarif
+compare_repo_cmd "run-canonical-v1" 2 run --stage pre-tool --command "git push --force" --harness-protocol canonical-v1
+compare_repo_cmd "run-antigravity" 0 run --stage pre-tool --command "git push --force" --harness antigravity-cli
+compare_repo_cmd "run-claude-code" 2 run --stage pre-tool --command "git push --force" --harness claude-code
+
+echo "CLI runtime conformance passed cleanly."
+if [[ -n "${out:-}" ]]; then
+  touch "${out}"
+fi

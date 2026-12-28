@@ -1,0 +1,15 @@
+schema_version: "1.0"
+stages:
+  turn-end:
+    enforcement_bucket: in_loop
+    timeout_ms: 15000
+    fail_policy: fail_open
+    max_vetoes: 2
+    tools:
+      rubric-bundle:
+        config_file: rubrics.yaml
+        config_format: yaml
+        rules:
+          - review.arch
+        autofix: none
+        shared_build_cache: false

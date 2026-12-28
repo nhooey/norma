@@ -206,6 +206,8 @@
    "command-guard"
    [:map {:closed true}
     ["parser" [:enum "shell_ast"]]
+    ["action" {:optional true} [:enum "deny" "warn" "allow"]]
+    ["match" {:optional true} [:map-of [:ref :norma.defs/non_empty_string] :any]]
     ["deny_commands" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
     ["deny_patterns" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
     ["allow_commands" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]

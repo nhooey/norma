@@ -1,0 +1,4 @@
+pre-commit:
+  commands:
+    norma:
+      run: norma run --stage pre-commit

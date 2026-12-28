@@ -1,0 +1,40 @@
+schema_version: "1.0"
+catalog_id: conformance-catalog
+checks:
+  - rule_id: shell.no-force-push
+    modality: deterministic
+    kind: command_guard
+    determinism: deterministic
+    cost_class: instant
+    scope: file
+    tool: command-guard
+    fragment:
+      parser: shell_ast
+      action: deny
+      message: Force push is forbidden
+      match:
+        commands:
+          - git
+        subcommands:
+          - push
+        flags_any:
+          - --force
+          - -f
+    default_placement:
+      stages:
+        - pre-tool
+      mode: error
+  - rule_id: py.lint
+    modality: deterministic
+    kind: linter_rule
+    determinism: deterministic
+    cost_class: fast
+    scope: file
+    tool: ruff
+    fragment:
+      select:
+        - E501
+    default_placement:
+      stages:
+        - pre-commit
+      mode: error

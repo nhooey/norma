@@ -1,0 +1,14 @@
+schema_version: "1.0"
+stage: turn-end
+rubrics:
+  - rule_id: review.arch
+    kind: hybrid_gate
+    delegate_kind: prompt_judge
+    modality: hybrid
+    mode: error
+    failure_policy: block
+    enforcement_strength: hybrid
+    trigger:
+      path_globs:
+        - "**/*.clj"
+    rubric: Check pure core separation

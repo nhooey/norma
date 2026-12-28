@@ -1,0 +1,14 @@
+schema_version: "1.0"
+stages:
+  pre-commit:
+    enforcement_bucket: local_vcs
+    timeout_ms: 5000
+    fail_policy: fail_closed
+    tools:
+      evil-shell:
+        config_file: evil.yaml
+        config_format: yaml
+        rules:
+          - a.b
+        autofix: none
+        shared_build_cache: false

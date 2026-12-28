@@ -1,0 +1,6 @@
+schema_version: "1.0"
+runners:
+  prompt_judge:
+    argv:
+      - mock-judge
+      - --strict
