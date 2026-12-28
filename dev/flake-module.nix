@@ -121,6 +121,9 @@
             pkgs.golangci-lint
             pkgs.ruff
             pkgs.rumdl
+            pkgs.shellcheck
+            pkgs.shfmt
+            pkgs.statix
           ];
         } (builtins.readFile ../tools/check-target-configs);
 
@@ -131,6 +134,7 @@
           nativeBuildInputs = [
             pinnedClojure
             pinnedJdk
+            pkgs.shfmt
           ];
         } (builtins.readFile ../tools/check-tests);
       };
