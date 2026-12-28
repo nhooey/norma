@@ -1,4 +1,5 @@
 {:output {:progress false}
+ :lint-as {norma.result/let-ok clojure.core/let}
  :linters {:unresolved-symbol {:level :error}
            :unused-binding {:level :warning}
            :unused-namespace {:level :warning}}}
