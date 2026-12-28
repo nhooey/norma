@@ -1,0 +1,17 @@
+schema_version: 1
+harness: mock-harness
+surfaces:
+  plugin.hooks:
+    paths:
+      - hooks.json
+    verification_status: verified
+packaging:
+  packaging.readonly_store:
+    value: true
+    verification_status: unverified
+  packaging.symlink_tolerance:
+    value: false
+    verification_status: partial
+  packaging.hook_file_path:
+    value: hooks.json
+    verification_status: verified

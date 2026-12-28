@@ -1,0 +1,5 @@
+schema_version: 1
+harness: mock-harness
+display_name: Mock Harness
+vendor: Test
+binary: mock

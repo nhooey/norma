@@ -19,6 +19,15 @@
         devshell.follows = "";
       };
     };
+
+    agent-harness-specs = {
+      url = "github:nhooey/agent-harness-specs";
+      inputs = {
+        flake-parts.follows = "flake-parts";
+        nixpkgs.follows = "nixpkgs";
+        systems.follows = "systems";
+      };
+    };
   };
 
   outputs =

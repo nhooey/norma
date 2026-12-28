@@ -1,0 +1,4 @@
+schema_version: 1
+packaging:
+  packaging.readonly_store:
+    description: Read-only plugin store support.

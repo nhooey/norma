@@ -1,0 +1,29 @@
+schema_version: 1
+harness: mock-harness
+execution_model:
+  handler_types:
+    - command
+    - prompt
+  wire_protocol:
+    transport: stdin_stdout
+    block_signal: exit 2
+  fail_policy:
+    default: fail_open
+  verification_status: unverified
+traits:
+  trait:stop_veto:
+    verification_status: partial
+events:
+  tool.before_execute:
+    native_name: PreTool
+    capabilities:
+      - observe
+      - block
+    verification_status: verified
+  turn.before_stop:
+    native_name: null
+    verification_status: unsupported
+    gaps:
+      - code: no_stop_veto
+        severity: high
+        summary: Turn stop veto is unsupported.

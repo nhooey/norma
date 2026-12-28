@@ -113,6 +113,7 @@
         tests = pkgs.runCommand "norma-tests" {
           inherit depsCache;
           src = cljSrc;
+          NORMA_HARNESS_SPECS_DIR = inputs.agent-harness-specs.packages.${system}.registry;
           nativeBuildInputs = [
             pinnedClojure
             pinnedJdk
@@ -131,6 +132,13 @@
             ln -sfn ${pinnedJdk} "$PRJ_ROOT/nix-jdk"
           '';
         };
+
+        env = [
+          {
+            name = "NORMA_HARNESS_SPECS_DIR";
+            value = "${inputs.agent-harness-specs.packages.${system}.registry}";
+          }
+        ];
 
         packages = [
           cljPkgs.deps-lock

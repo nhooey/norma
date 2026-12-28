@@ -1,0 +1,35 @@
+schema_version: 1
+traits:
+  canonical: canonical/traits.yaml
+domains:
+  tools:
+    title: Canonical tools
+    canonical: canonical/tools.yaml
+    harness_leaf: tools.yaml
+  lifecycle:
+    title: Lifecycle and hooks
+    canonical: canonical/lifecycle.yaml
+    harness_leaf: lifecycle.yaml
+  discovery:
+    title: Discovery and config
+    canonical: canonical/discovery.yaml
+    harness_leaf: discovery.yaml
+  plugins:
+    title: Plugin capabilities
+    canonical: canonical/plugins.yaml
+    harness_leaf: plugins.yaml
+  permissions-sandbox:
+    title: Permissions and sandboxing
+    canonical: canonical/permissions-sandbox.yaml
+    harness_leaf: permissions-sandbox.yaml
+  observability:
+    title: Observability and transcripts
+    canonical: canonical/observability.yaml
+    harness_leaf: observability.yaml
+  unrelated-experiment:
+    title: Unrelated upstream experiment domain
+    canonical: canonical/nonexistent-experiment.yaml
+    harness_leaf: nonexistent-experiment.yaml
+harnesses:
+  mock-harness:
+    meta: harnesses/mock-harness/meta.yaml

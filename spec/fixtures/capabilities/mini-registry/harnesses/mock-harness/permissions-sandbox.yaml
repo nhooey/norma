@@ -1,0 +1,19 @@
+schema_version: 1
+harness: mock-harness
+rules:
+  perm.tool_deny:
+    native_syntax: "deny(Bash)"
+    determinism: bypassable
+    verification_status: verified
+    bypass_surfaces:
+      - compound_shell_command
+sandbox:
+  sandbox.os_exec:
+    verification_status: unsupported
+bypass_surfaces:
+  compound_shell_command:
+    applies: true
+    verification_status: verified
+  symlink_traversal:
+    applies: false
+    verification_status: unverified

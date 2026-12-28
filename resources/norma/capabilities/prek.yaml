@@ -1,0 +1,21 @@
+schema_version: "1.0"
+snapshot_kind: "git_runner"
+subject_id: "prek"
+display_name: "prek"
+tier: "standard"
+verification_status: "partial"
+fail_policy: "fail_closed"
+provenance_ref: "urn:norma:capabilities:git_runner:prek"
+capabilities:
+  config_file: ".pre-commit-config.yaml"
+  no_auto_install: true
+  parallel_jobs: true
+  stage_fixed: false
+  supported_stages:
+    - "pre-commit"
+    - "pre-push"
+bypass_surfaces:
+  - "git_no_verify"
+  - "skip_env_var"
+  - "core_hooks_path_override"
+gaps: []

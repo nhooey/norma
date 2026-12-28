@@ -1,0 +1,29 @@
+schema_version: "1.0"
+snapshot_kind: "git_runner"
+subject_id: "lefthook"
+display_name: "Lefthook"
+tier: "standard"
+verification_status: "verified"
+fail_policy: "fail_closed"
+provenance_ref: "urn:norma:capabilities:git_runner:lefthook"
+capabilities:
+  config_file: "lefthook.yml"
+  no_auto_install: true
+  parallel_jobs: true
+  stage_fixed: false
+  supported_stages:
+    - "pre-commit"
+    - "pre-push"
+  traits:
+    no_auto_install: true
+    stage_fixed: false
+bypass_surfaces:
+  - "git_no_verify"
+  - "lefthook_env_skip"
+  - "core_hooks_path_override"
+gaps:
+  - code: "git_runner.lefthook_install_shadows_global_hooks"
+    message: "Running lefthook install writes repo-local core.hooksPath and shadows global Git safety hooks"
+    mitigation: "Keep no_auto_install: true and invoke lefthook run via global hook dispatcher"
+    severity: "high"
+    stage: "pre-commit"

@@ -1,0 +1,35 @@
+schema_version: 1
+determinism_classes:
+  deterministic:
+    description: Kernel or build enforced.
+  bypassable:
+    description: Deterministic when firing with documented bypasses.
+  advisory:
+    description: Model-interpreted guidance.
+latency_classes:
+  syscall:
+    description: Syscall boundary.
+  tool_call:
+    description: Tool invocation boundary.
+portable_baseline:
+  baseline.pre_tool_use:
+    event: tool.before_execute
+    capabilities:
+      - observe
+      - block
+traits:
+  trait:stop_veto:
+    description: Refuse turn completion.
+fallback_layers:
+  harness_hook:
+    order: 3
+    determinism: bypassable
+    latency: tool_call
+  os_sandbox:
+    order: 1
+    determinism: deterministic
+    latency: syscall
+  harness_permission:
+    order: 2
+    determinism: bypassable
+    latency: tool_call

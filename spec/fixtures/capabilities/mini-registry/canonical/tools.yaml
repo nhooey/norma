@@ -1,0 +1,19 @@
+schema_version: 1
+argument_slots:
+  command:
+    description: Shell command string.
+  patch:
+    description: Multi-file patch body.
+tools:
+  tool.shell:
+    side_effect: exec
+    slots:
+      - command
+  tool.file_write:
+    side_effect: workspace_mutate
+    slots:
+      - patch
+  tool.file_edit:
+    side_effect: workspace_mutate
+    slots:
+      - patch

@@ -1,0 +1,8 @@
+schema_version: 1
+events:
+  tool.before_execute:
+    domain: tool
+    boundary_kind: intercept_before
+  turn.before_stop:
+    domain: turn
+    boundary_kind: intercept_before

@@ -1,0 +1,27 @@
+schema_version: "1.0"
+snapshot_kind: "forge"
+subject_id: "local-nix"
+display_name: "Local Nix"
+tier: "local"
+verification_status: "verified"
+fail_policy: "fail_closed"
+provenance_ref: "urn:norma:capabilities:forge:local-nix"
+capabilities:
+  code_owners: false
+  hermetic_nix_check: true
+  merge_queue: false
+  offline_deterministic: true
+  pr_comments: false
+  protected_branches: false
+  required_status_checks: false
+  sarif_upload: false
+  supported_stages:
+    - "nix-check"
+    - "periodic"
+bypass_surfaces: []
+gaps:
+  - code: "forge.no_remote_pr_gate"
+    message: "local-nix provides hermetic local nix-check enforcement without remote pull-request gates"
+    mitigation: "Enforce deterministic build checks via nix flake check before push"
+    severity: "info"
+    stage: "pr-check"

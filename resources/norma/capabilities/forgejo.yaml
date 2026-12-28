@@ -1,0 +1,32 @@
+schema_version: "1.0"
+snapshot_kind: "forge"
+subject_id: "forgejo"
+display_name: "Forgejo"
+tier: "self_hosted"
+verification_status: "verified"
+fail_policy: "fail_closed"
+provenance_ref: "urn:norma:capabilities:forge:forgejo"
+capabilities:
+  code_owners: true
+  hermetic_nix_check: false
+  merge_queue: false
+  pr_comments: true
+  protected_branches: true
+  required_status_checks: true
+  sarif_upload: false
+  supported_stages:
+    - "pr-check"
+    - "periodic"
+bypass_surfaces:
+  - "admin_branch_protection_override"
+gaps:
+  - code: "forge.no_merge_queue"
+    message: "Forgejo does not provide a native merge queue"
+    mitigation: "Run merge-queue checks in pr-check or local nix-check"
+    severity: "medium"
+    stage: "merge-queue"
+  - code: "forge.no_sarif_upload"
+    message: "Forgejo does not ingest OASIS SARIF 2.1.0 code-scanning uploads"
+    mitigation: "Publish findings via markdown-comment or job logs"
+    severity: "low"
+    stage: "pr-check"

@@ -1,0 +1,8 @@
+schema_version: 1
+harness: mock-harness
+artifacts:
+  artifact.skills:
+    verification_status: verified
+    locations:
+      - scope: scope.project
+        path: .mock/skills/<name>/SKILL.md

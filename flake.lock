@@ -1,5 +1,31 @@
 {
   "nodes": {
+    "agent-harness-specs": {
+      "inputs": {
+        "flake-parts": [
+          "flake-parts"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "systems": [
+          "systems"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798479700,
+        "narHash": "sha256-HQ3MLf+pBYxSNEudMxDd05Aezn34u2jtvoFdjPgx/rE=",
+        "owner": "nhooey",
+        "repo": "agent-harness-specs",
+        "rev": "328ce38e2af4b7b498138921e407cb794f4987a1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nhooey",
+        "repo": "agent-harness-specs",
+        "type": "github"
+      }
+    },
     "clj-nix": {
       "inputs": {
         "devshell": [],
@@ -81,6 +107,7 @@
     },
     "root": {
       "inputs": {
+        "agent-harness-specs": "agent-harness-specs",
         "clj-nix": "clj-nix",
         "flake-parts": "flake-parts",
         "nixpkgs": "nixpkgs",
