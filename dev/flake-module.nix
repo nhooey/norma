@@ -36,6 +36,7 @@
           ../.cljfmt.edn
           ../.clj-kondo
           ../resources
+          ../spec
           ../src
           ../test
           ../tools
@@ -98,6 +99,16 @@
           src = cljSrc;
           nativeBuildInputs = [ pkgs.clj-kondo ];
         } (builtins.readFile ../tools/check-clj-kondo);
+
+        schemas = pkgs.runCommand "norma-check-schemas" {
+          inherit (config.packages) schemas;
+          fixtures = config.packages.conformance-fixtures;
+          defaultsYaml = ../resources/norma/defaults.yaml;
+          nativeBuildInputs = [
+            pkgs.check-jsonschema
+            pkgs.jq
+          ];
+        } (builtins.readFile ../tools/check-schemas);
 
         tests = pkgs.runCommand "norma-tests" {
           inherit depsCache;

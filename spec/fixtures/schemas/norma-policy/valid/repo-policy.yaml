@@ -1,0 +1,48 @@
+schema_version: "1.0"
+provenance_ref: "urn:provenance:policy:repo"
+traces_to: "repo-policy-v1"
+catalogs:
+  - id: "repo-checks"
+    path: "checks/repo.yaml"
+targets:
+  harnesses:
+    - "claude-code"
+    - "codex"
+  forge: "github"
+  git_runner: "lefthook"
+  custom_targets:
+    my-custom-sql-linter:
+      modality: "deterministic"
+      config_format: "yaml"
+      config_file: "sql-linter.yaml"
+      sandbox_safe: true
+      default_stages:
+        - "pre-commit"
+        - "nix-check"
+defaults:
+  mode: "error"
+  autofix: "safe"
+  on_capability_gap: "fallback_downstream"
+  security_on_capability_gap: "fail"
+  root_projection: "extend"
+  shared_build_cache_policy: "warn"
+stages:
+  turn-end:
+    mode: "error"
+    max_vetoes: 2
+    timeout_ms: 20000
+    wiring_required: true
+rules:
+  python.ruff.up007:
+    mode: "error"
+    stages:
+      - "post-edit"
+      - "pre-commit"
+      - "nix-check"
+    autofix: "safe"
+exceptions:
+  - rule_id: "shell.guard.no-rm-rf-root"
+    reason: "Audited sandbox test harness"
+    approved_by: "security-team"
+    expires_at: "2027-01-01T00:00:00Z"
+    scope: "file"

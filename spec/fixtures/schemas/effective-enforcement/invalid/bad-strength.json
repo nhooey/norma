@@ -1,0 +1,19 @@
+{
+  "bypass_surfaces": [],
+  "capability_gaps": [],
+  "rule_summary": {
+    "clojure.kondo.unused-binding": {
+      "bypass_surfaces": [],
+      "capability_gaps": [],
+      "enforced_buckets": [
+        "nix_check"
+      ],
+      "fail_policy": "fail_closed",
+      "has_non_bypassable_anchor": true,
+      "highest_strength": "magic_strength",
+      "wiring_status": "verified"
+    }
+  },
+  "schema_version": "1.0",
+  "targets": {}
+}

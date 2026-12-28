@@ -119,17 +119,27 @@
             ];
           };
 
+          schemas = pkgs.runCommand "norma-schemas-${normaVersion}" {
+            normaJvm = norma-jvm;
+            pinnedJdk = toolchain.pinnedJdk;
+          } (builtins.readFile ./tools/export-schemas);
+
+          conformance-fixtures = pkgs.runCommand "norma-conformance-fixtures-${normaVersion}" {
+            src = ./spec/fixtures/schemas;
+          } (builtins.readFile ./tools/export-conformance-fixtures);
+
           defaultNorma = if supportsGraal then norma-graal else norma-leyden;
         in
         {
           packages = {
-            inherit norma-jvm norma-leyden;
+            inherit
+              conformance-fixtures
+              norma-jvm
+              norma-leyden
+              schemas
+              ;
             norma = defaultNorma;
             default = defaultNorma;
-            schemas = pkgs.runCommand "norma-schemas-${normaVersion}" { } ''mkdir -p "$out"'';
-            conformance-fixtures =
-              pkgs.runCommand "norma-conformance-fixtures-${normaVersion}" { }
-                ''mkdir -p "$out"'';
           }
           // lib.optionalAttrs supportsGraal {
             inherit norma-graal;

@@ -1,0 +1,15 @@
+schema_version: "1.0"
+checks:
+  - rule_id: "shell.guard.bad-tool-id"
+    modality: "deterministic"
+    tool: "command-guard"
+    kind: "command_guard"
+    determinism: "deterministic"
+    sandbox_safe: true
+    cost_class: "instant"
+    scope: "file"
+    canonical_tools:
+      - "not-a-tool-prefix"
+    fragment:
+      parser: "shell_ast"
+      message: "Invalid canonical_tools entry"

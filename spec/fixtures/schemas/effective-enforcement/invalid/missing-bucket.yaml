@@ -1,0 +1,10 @@
+schema_version: "1.0"
+targets:
+  claude-code:
+    in_loop: []
+    local_vcs: []
+    nix_check: []
+    forge_gate: []
+rule_summary: {}
+capability_gaps: []
+bypass_surfaces: []

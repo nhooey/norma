@@ -1,0 +1,22 @@
+schema_version: "1.0"
+snapshot_kind: "harness"
+subject_id: "claude-code"
+display_name: "Claude Code"
+verification_status: "verified"
+fail_policy: "fail_open"
+provenance_ref: "urn:provenance:agent-harness-specs:claude-code"
+capabilities:
+  handler_types:
+    - "command"
+    - "prompt"
+    - "agent"
+  sandbox_os_exec: true
+  wire_protocol: "claude-hooks-v1"
+bypass_surfaces:
+  - "hook_timeout_fail_open"
+gaps:
+  - code: "hook.fail_open"
+    severity: "high"
+    message: "PreToolUse hooks fail open on non-zero timeout or crash"
+    stage: "pre-tool"
+    mitigation: "Anchor safety checks in os-sandbox or nix-check"

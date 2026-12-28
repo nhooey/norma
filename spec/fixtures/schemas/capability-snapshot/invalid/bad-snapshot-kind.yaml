@@ -1,0 +1,5 @@
+schema_version: "1.0"
+snapshot_kind: "unknown_kind"
+subject_id: "claude-code"
+verification_status: "verified"
+capabilities: {}

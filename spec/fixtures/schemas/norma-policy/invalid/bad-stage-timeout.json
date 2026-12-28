@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "stages": {
+    "pre-commit": {
+      "timeout_ms": 10
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "bypass_surfaces": [],
+  "capability_gaps": [],
+  "rule_summary": {
+    "clojure.kondo.unused-binding": {
+      "bypass_surfaces": [],
+      "capability_gaps": [],
+      "enforced_buckets": [
+        "nix_check"
+      ],
+      "fail_policy": "fail_closed",
+      "has_non_bypassable_anchor": true,
+      "highest_strength": "deterministic",
+      "wiring_status": "verified"
+    }
+  },
+  "schema_version": "1.0",
+  "targets": {
+    "local-nix": {
+      "forge_gate": [],
+      "in_loop": [],
+      "local_vcs": [],
+      "nix_check": [
+        {
+          "bypass_surfaces": [],
+          "capability_gaps": [],
+          "enforcement_strength": "deterministic",
+          "fail_policy": "fail_closed",
+          "mode": "error",
+          "rule_id": "clojure.kondo.unused-binding",
+          "stage": "nix-check",
+          "tool": "clj-kondo",
+          "wiring_status": "verified"
+        }
+      ],
+      "periodic": []
+    }
+  }
+}

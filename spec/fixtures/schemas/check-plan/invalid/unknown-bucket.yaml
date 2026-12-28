@@ -1,0 +1,7 @@
+schema_version: "1.0"
+stages:
+  pre-commit:
+    enforcement_bucket: "invalid_bucket"
+    timeout_ms: 30000
+    fail_policy: "fail_closed"
+    tools: {}

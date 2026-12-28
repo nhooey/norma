@@ -1,0 +1,15 @@
+schema_version: "1.0"
+stage: "pre-commit"
+status: "pass"
+wiring_status: "verified"
+fail_policy: "fail_closed"
+duration_ms: 42
+summary:
+  total: 0
+  errors: 0
+  warnings: 0
+  advisory: 0
+  fixed: 0
+  skipped: 0
+findings: []
+provenance_ref: "urn:provenance:run:pre-commit"

@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "cost_class": "instant",
+      "determinism": "deterministic",
+      "fragment": {
+        "select": [
+          "UP007"
+        ],
+        "unknown_ruff_key": 123
+      },
+      "kind": "linter_rule",
+      "modality": "deterministic",
+      "rule_id": "python.ruff.bad-fragment",
+      "sandbox_safe": true,
+      "scope": "file",
+      "tool": "ruff"
+    }
+  ],
+  "schema_version": "1.0"
+}
