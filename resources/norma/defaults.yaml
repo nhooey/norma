@@ -1,0 +1,667 @@
+# Shipped default configuration for norma.
+# Single source of truth for configuration defaults, canonical stage definitions,
+# stage x modality x determinism x sandbox compatibility, fallback ladders,
+# operational limits, and built-in target metadata.
+
+# Configuration schema version. Allowed: "1.0".
+schema_version: "1.0"
+
+# Output directory and artifact rendering defaults.
+output:
+  # Relative directory for generated resolved artifacts. Allowed: non-empty relative path string.
+  dir: ".norma"
+  # Default serialization format for exchange artifacts. Allowed: "yaml" | "json".
+  format: "yaml"
+  # Default CLI report format. Allowed: "human" | "yaml" | "json" | "sarif" | "markdown-comment".
+  report_format: "human"
+  # Optional IDE/LSP root config projection strategy. Allowed: "none" | "extend" | "sync".
+  root_projection: "none"
+
+# Default policy resolution and safety-invariant settings.
+policy:
+  # Default enforcement mode for resolved rules. Allowed: "error" | "warn" | "advisory" | "off".
+  default_enforcement_mode: "error"
+  # Observed hook wiring status assumed when audit data is absent. Allowed: "verified" | "unverified" | "missing".
+  default_wiring_status: "unverified"
+  # Default hook failure policy when unspecified by capability snapshot. Allowed: "fail_open" | "fail_closed".
+  default_fail_policy: "fail_open"
+  # Default action when a stage lacks a required capability. Allowed: "fail" | "fallback_downstream" | "fallback_sibling_surface" | "degrade_to_advisory" | "degrade_to_prose_with_exception".
+  default_on_capability_gap: "fail"
+  # Default capability-gap action for security and safety checks. Allowed: "fail" | "fallback_downstream" | "degrade_to_prose_with_exception".
+  security_on_capability_gap: "fail"
+  # Require security and safety checks to have a non-bypassable anchor stage. Allowed: true | false.
+  require_non_bypassable_security_anchor: true
+  # Action when tools with shared_build_cache diverge in flags across stages. Allowed: "warn" | "error" | "collapse".
+  shared_build_cache_policy: "warn"
+  # Default autofix level permitted during execution. Allowed: "none" | "safe" | "unsafe".
+  default_autofix: "none"
+  # Default check evaluation scope. Allowed: "file" | "changed_files" | "package" | "repo".
+  default_scope: "file"
+  # Default check execution cost class. Allowed: "instant" | "fast" | "medium" | "slow".
+  default_cost_class: "fast"
+
+# Operational safety bounds and execution limits.
+limits:
+  # Maximum input manifest or YAML file size. Allowed: integer >= 1024. Units: bytes.
+  max_input_bytes: 1048576
+  # Default per-stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+  default_stage_timeout_ms: 30000
+  # Tight timeout budget for interactive coding-agent hook stages. Allowed: integer >= 100. Units: milliseconds.
+  hook_stage_timeout_ms: 4500
+  # Default maximum consecutive vetoes on turn-end hooks to prevent infinite loops. Allowed: integer >= 1. Units: count.
+  default_turn_end_max_vetoes: 2
+  # Upper bound allowed for turn-end max_vetoes configuration. Allowed: integer >= 1. Units: count.
+  max_turn_end_max_vetoes: 10
+  # Maximum transitions allowed along a fallback ladder before terminating. Allowed: integer >= 1. Units: hops.
+  max_fallback_hops: 8
+  # Maximum wait time to acquire a per-file autofix lock. Allowed: integer >= 100. Units: milliseconds.
+  max_autofix_lock_wait_ms: 5000
+  # Maximum concurrent tool subprocesses within a stage. Allowed: integer >= 1. Units: workers.
+  max_parallel_tools: 4
+  # Default token budget for inferential judge checks. Allowed: integer >= 256. Units: tokens.
+  default_inferential_token_budget: 4096
+
+# Ordered default fallback ladders (lists replace whole when overridden).
+fallback_ladders:
+  # Ordered 7-layer enforcement fallback ladder aligned with agent-harness-specs. Allowed: non-empty list of layer names.
+  capability_layers:
+    - "os_sandbox"
+    - "pre_tool_hook"
+    - "post_edit_hook"
+    - "turn_end_hook"
+    - "git_hook"
+    - "nix_check"
+    - "forge_gate"
+  # Ordered lifecycle stage progression for fallback_downstream transitions. Allowed: non-empty list of stage aliases in stages.
+  stage_downstream:
+    - "os-sandbox"
+    - "pre-tool"
+    - "post-edit"
+    - "turn-end"
+    - "pre-commit"
+    - "pre-push"
+    - "nix-check"
+    - "pr-check"
+    - "merge-gate"
+    - "periodic"
+  # Stages recognized as non-bypassable anchors for security and safety checks. Allowed: non-empty list of stage aliases in stages.
+  security_anchors:
+    - "os-sandbox"
+    - "nix-check"
+    - "merge-gate"
+
+# Stage x check-modality x determinism x sandbox compatibility metadata.
+compatibility:
+  # Ordered cost classes from cheapest to slowest. Allowed: non-empty list of cost class identifiers.
+  cost_order:
+    - "instant"
+    - "fast"
+    - "medium"
+    - "slow"
+  # Ordered evaluation scopes from narrowest to widest. Allowed: non-empty list of scope identifiers.
+  scope_order:
+    - "file"
+    - "changed_files"
+    - "package"
+    - "repo"
+  # Alias-keyed check modality compatibility rules (unset via explicit null).
+  modalities:
+    # Deterministic static analysis, linters, AST checks, and command guards.
+    deterministic:
+      # Default determinism classification. Allowed: "deterministic" | "bounded_nondeterministic" | "probabilistic".
+      default_determinism: "deterministic"
+      # Allowed determinism values for this modality. Allowed: non-empty list of determinism strings.
+      allowed_determinism:
+        - "deterministic"
+        - "bounded_nondeterministic"
+      # Whether checks in this modality may declare sandbox_safe: true. Allowed: true | false.
+      sandbox_safe_allowed: true
+      # Default enforcement_strength when fail_closed. Allowed: "deterministic" | "bypassable_deterministic" | "hybrid" | "inferential" | "human_gate".
+      default_enforcement_strength: "deterministic"
+      # Resulting enforcement_strength when executed under a fail_open hook. Allowed: "deterministic" | "bypassable_deterministic" | "hybrid" | "inferential" | "human_gate".
+      fail_open_enforcement_strength: "bypassable_deterministic"
+    # Deterministic trigger escalating to an inferential or delegated check.
+    hybrid:
+      # Default determinism classification. Allowed: "deterministic" | "bounded_nondeterministic" | "probabilistic".
+      default_determinism: "bounded_nondeterministic"
+      # Allowed determinism values for this modality. Allowed: non-empty list of determinism strings.
+      allowed_determinism:
+        - "deterministic"
+        - "bounded_nondeterministic"
+        - "probabilistic"
+      # Whether checks in this modality may declare sandbox_safe: true. Allowed: true | false.
+      sandbox_safe_allowed: true
+      # Default enforcement_strength when fail_closed. Allowed: "deterministic" | "bypassable_deterministic" | "hybrid" | "inferential" | "human_gate".
+      default_enforcement_strength: "hybrid"
+      # Resulting enforcement_strength when executed under a fail_open hook. Allowed: "deterministic" | "bypassable_deterministic" | "hybrid" | "inferential" | "human_gate".
+      fail_open_enforcement_strength: "hybrid"
+    # Probabilistic LLM rubric judges, agent reviewers, and opaque holdout scenarios.
+    inferential:
+      # Default determinism classification. Allowed: "deterministic" | "bounded_nondeterministic" | "probabilistic".
+      default_determinism: "probabilistic"
+      # Allowed determinism values for this modality. Allowed: non-empty list of determinism strings.
+      allowed_determinism:
+        - "probabilistic"
+      # Whether checks in this modality may declare sandbox_safe: true. Allowed: true | false.
+      sandbox_safe_allowed: false
+      # Default enforcement_strength when fail_closed. Allowed: "deterministic" | "bypassable_deterministic" | "hybrid" | "inferential" | "human_gate".
+      default_enforcement_strength: "inferential"
+      # Resulting enforcement_strength when executed under a fail_open hook. Allowed: "deterministic" | "bypassable_deterministic" | "hybrid" | "inferential" | "human_gate".
+      fail_open_enforcement_strength: "inferential"
+    # Explicit human approval and review gates.
+    human_gate:
+      # Default determinism classification. Allowed: "deterministic" | "bounded_nondeterministic" | "probabilistic".
+      default_determinism: "probabilistic"
+      # Allowed determinism values for this modality. Allowed: non-empty list of determinism strings.
+      allowed_determinism:
+        - "probabilistic"
+      # Whether checks in this modality may declare sandbox_safe: true. Allowed: true | false.
+      sandbox_safe_allowed: false
+      # Default enforcement_strength when fail_closed. Allowed: "deterministic" | "bypassable_deterministic" | "hybrid" | "inferential" | "human_gate".
+      default_enforcement_strength: "human_gate"
+      # Resulting enforcement_strength when executed under a fail_open hook. Allowed: "deterministic" | "bypassable_deterministic" | "hybrid" | "inferential" | "human_gate".
+      fail_open_enforcement_strength: "human_gate"
+
+# Alias-keyed canonical lifecycle stage definitions (unset via explicit null; no enabled booleans).
+stages:
+  # OS or container sandbox boundary enforced outside the coding agent.
+  os-sandbox:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "os_sandbox"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "in_loop"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: true
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "instant"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "file"
+      - "repo"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_closed"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: true
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: false
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 1000
+  # Coding-agent pre-tool-use hook stage.
+  pre-tool:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "pre_tool_hook"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "in_loop"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: false
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "instant"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+      - "hybrid"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+      - "bounded_nondeterministic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "file"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_open"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: false
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: false
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 4500
+  # Coding-agent post-edit or post-write hook stage.
+  post-edit:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "post_edit_hook"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "in_loop"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: false
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "fast"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+      - "hybrid"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+      - "bounded_nondeterministic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "file"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_open"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: false
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: false
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 4500
+  # Coding-agent turn-end (Stop) hook stage requiring bounded max_vetoes.
+  turn-end:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "turn_end_hook"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "in_loop"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: false
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "medium"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+      - "hybrid"
+      - "inferential"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+      - "bounded_nondeterministic"
+      - "probabilistic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "file"
+      - "changed_files"
+      - "package"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_open"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: false
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: true
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 30000
+  # Local Git pre-commit hook stage.
+  pre-commit:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "git_hook"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "local_vcs"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: false
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "fast"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+      - "hybrid"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+      - "bounded_nondeterministic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "file"
+      - "changed_files"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_closed"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: false
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: false
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 30000
+  # Local Git pre-push hook stage.
+  pre-push:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "git_hook"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "local_vcs"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: false
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "medium"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+      - "hybrid"
+      - "inferential"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+      - "bounded_nondeterministic"
+      - "probabilistic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "changed_files"
+      - "package"
+      - "repo"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_closed"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: false
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: false
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 120000
+  # Hermetic offline nix flake check derivation stage.
+  nix-check:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "nix_check"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "nix_check"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: true
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "slow"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "package"
+      - "repo"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_closed"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: true
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: false
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 300000
+  # Remote forge pull-request check stage.
+  pr-check:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "forge_gate"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "forge_gate"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: false
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "slow"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+      - "hybrid"
+      - "inferential"
+      - "human_gate"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+      - "bounded_nondeterministic"
+      - "probabilistic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "changed_files"
+      - "package"
+      - "repo"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_closed"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: false
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: false
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 600000
+  # Remote forge protected-branch merge gate stage.
+  merge-gate:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "forge_gate"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "forge_gate"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: false
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "slow"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+      - "hybrid"
+      - "inferential"
+      - "human_gate"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+      - "bounded_nondeterministic"
+      - "probabilistic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "changed_files"
+      - "package"
+      - "repo"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_closed"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: true
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: false
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 900000
+  # Scheduled or periodic repository sweep stage.
+  periodic:
+    # Capability layer name mapped in fallback_ladders.capability_layers. Allowed: non-empty string.
+    layer: "forge_gate"
+    # Effective-enforcement reporting bucket. Allowed: "in_loop" | "local_vcs" | "nix_check" | "forge_gate" | "periodic".
+    enforcement_bucket: "periodic"
+    # Whether checks placed in this stage must declare sandbox_safe: true. Allowed: true | false.
+    sandbox_required: false
+    # Maximum allowed check cost class in this stage. Allowed: "instant" | "fast" | "medium" | "slow".
+    max_cost_class: "slow"
+    # Check modalities permitted in this stage. Allowed: non-empty list of modality aliases.
+    allowed_modalities:
+      - "deterministic"
+      - "hybrid"
+      - "inferential"
+      - "human_gate"
+    # Determinism classifications permitted in this stage. Allowed: non-empty list of determinism strings.
+    allowed_determinism:
+      - "deterministic"
+      - "bounded_nondeterministic"
+      - "probabilistic"
+    # Evaluation scopes permitted in this stage. Allowed: non-empty list of scope strings.
+    allowed_scopes:
+      - "package"
+      - "repo"
+    # Default failure policy for this stage. Allowed: "fail_open" | "fail_closed".
+    default_fail_policy: "fail_open"
+    # Whether this stage acts as a non-bypassable enforcement anchor. Allowed: true | false.
+    non_bypassable: false
+    # Whether rules in this stage must specify a bounded max_vetoes cap. Allowed: true | false.
+    requires_max_vetoes: false
+    # Default stage execution timeout. Allowed: integer >= 100. Units: milliseconds.
+    timeout_ms: 1800000
+
+# Alias-keyed built-in target metadata (unset via explicit null; no enabled booleans).
+targets:
+  # Clojure static analyzer emitting EDN configuration.
+  clj-kondo:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "deterministic"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "edn"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: "clj-kondo.edn"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: false
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: true
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: true
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "post-edit"
+      - "pre-commit"
+      - "nix-check"
+  # Markdown linter emitting TOML configuration.
+  rumdl:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "deterministic"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "toml"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: ".rumdl.toml"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: false
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: true
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: true
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "post-edit"
+      - "pre-commit"
+      - "nix-check"
+  # Structural AST pattern matcher emitting YAML configuration and rule files.
+  ast-grep:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "deterministic"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "yaml"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: "sgconfig.yml"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: false
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: true
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: false
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "post-edit"
+      - "pre-commit"
+      - "nix-check"
+  # Python linter and formatter emitting TOML configuration.
+  ruff:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "deterministic"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "toml"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: "ruff.toml"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: false
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: true
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: true
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "post-edit"
+      - "pre-commit"
+      - "nix-check"
+  # Go meta-linter (v2 schema) emitting YAML configuration.
+  golangci-lint:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "deterministic"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "yaml"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: ".golangci.yml"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: false
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: true
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: true
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "pre-push"
+      - "nix-check"
+      - "pr-check"
+  # Rust Clippy linter emitting TOML configuration with shared Cargo cache protection.
+  clippy:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "deterministic"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "toml"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: "clippy.toml"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: true
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: true
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: false
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "pre-push"
+      - "nix-check"
+      - "pr-check"
+  # Shell script static analyzer emitting shellcheckrc configuration.
+  shellcheck:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "deterministic"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "rc"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: ".shellcheckrc"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: false
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: true
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: false
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "post-edit"
+      - "pre-commit"
+      - "nix-check"
+  # Nix linter emitting TOML configuration.
+  statix:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "deterministic"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "toml"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: "statix.toml"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: false
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: true
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: false
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "post-edit"
+      - "pre-commit"
+      - "nix-check"
+  # Shell AST command guard backed by Nix-pinned shfmt --to-json.
+  command-guard:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "deterministic"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "yaml"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: "command-guard.yaml"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: false
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: true
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: false
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "pre-tool"
+  # Pure-data conceptual rubric bundle for inferential checks.
+  rubric-bundle:
+    # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
+    modality: "inferential"
+    # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
+    config_format: "yaml"
+    # Emitted per-stage config filename. Allowed: non-empty filename string.
+    config_file: "rubrics.yaml"
+    # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
+    shared_build_cache: false
+    # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.
+    sandbox_safe: false
+    # Whether this target supports IDE/LSP root_projection pointers. Allowed: true | false.
+    supports_root_projection: false
+    # Default placement stages when a rule omits explicit stages. Allowed: non-empty list of stage aliases in stages.
+    default_stages:
+      - "turn-end"
+      - "pr-check"
