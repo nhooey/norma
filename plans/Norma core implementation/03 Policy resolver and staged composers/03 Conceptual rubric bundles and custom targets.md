@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - policy-resolution-and-capability-fallback-engine
 touches:
