@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+set -euo pipefail
+
+export HOME="${TMPDIR}/home"
+mkdir -p "${HOME}"
+clj-kondo --config-dir "${src}/.clj-kondo" --cache false --lint "${src}/src" "${src}/test"
+touch "${out}"

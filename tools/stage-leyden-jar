@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+set -euo pipefail
+
+jar_src="$(cat "${normaJvm}/nix-support/jar-path")"
+mkdir -p "${out}/share/java"
+cp "${jar_src}" "${out}/share/java/norma.jar"
+chmod 0644 "${out}/share/java/norma.jar"
+# Nix resets all store-path mtimes to epoch 1 (1970-01-01T00:00:01Z) on output
+# finalization; normalize norma.jar to @1 before AOT training.
+touch -d "@1" "${out}/share/java/norma.jar"
