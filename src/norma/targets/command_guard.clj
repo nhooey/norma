@@ -109,7 +109,13 @@
         regex-errs (scan-forbidden-regex-keys fragment path)
         action (or (get fragment "action")
                    (if (= mode "error") "deny" "warn"))
-        match-spec (normalize-match-spec (get fragment "match"))
+        deny-cmds (normalize-string-vec (get fragment "deny_commands"))
+        deny-patterns (normalize-string-vec (get fragment "deny_patterns"))
+        allow-cmds (normalize-string-vec (get fragment "allow_commands"))
+        base-match (or (normalize-match-spec (get fragment "match")) {})
+        merged-cmds (normalize-string-vec (concat (get base-match "commands") deny-cmds))
+        match-spec (cond-> base-match
+                     (seq merged-cmds) (assoc "commands" merged-cmds))
         message (get fragment "message")]
     (cond
       (seq regex-errs)
@@ -126,9 +132,9 @@
                               (str "Rule '" rule-id "' has unsupported action '" action "'")
                               (conj path "action"))]}
 
-      (empty? match-spec)
+      (and (empty? match-spec) (empty? deny-patterns))
       {:errors [(result/error :command-guard/missing-match
-                              (str "Rule '" rule-id "' requires a non-empty structured AST match map")
+                              (str "Rule '" rule-id "' requires a non-empty structured AST match, deny_commands, or deny_patterns")
                               (conj path "match"))]}
 
       :else
@@ -136,6 +142,8 @@
                       "action" action
                       "mode" mode
                       "match" match-spec}
+               (seq deny-patterns) (assoc "deny_patterns" deny-patterns)
+               (seq allow-cmds) (assoc "allow_commands" allow-cmds)
                (and (string? message) (not (str/blank? message)))
                (assoc "message" message))})))
 
@@ -560,6 +568,17 @@
      (or (empty? req-redirs)
          (some #(contains? redir-set %) req-redirs)))))
 
+(defn- rule-matches-command?
+  [cmd rule]
+  (let [allow-cmds (set (get rule "allow_commands" []))
+        deny-patterns (get rule "deny_patterns" [])
+        match-spec (get rule "match")
+        argv-str (str/join " " (:argv cmd))]
+    (and (not (or (contains? allow-cmds (:command cmd))
+                  (contains? allow-cmds (:raw-command cmd))))
+         (or (and (seq match-spec) (command-matches-rule? cmd match-spec))
+             (boolean (some #(= % argv-str) deny-patterns))))))
+
 (defn evaluate-ast
   "Purely evaluate a parsed `command-guard.yaml` config map against a parsed
   `shfmt --to-json` JSON AST map.
@@ -591,7 +610,7 @@
            (into []
                  (for [rule rules
                        cmd commands
-                       :when (command-matches-rule? cmd (get rule "match"))]
+                       :when (rule-matches-command? cmd rule)]
                    {:rule_id (get rule "rule_id")
                     :action (get rule "action" "deny")
                     :mode (get rule "mode" "error")

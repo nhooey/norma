@@ -15,6 +15,8 @@
    [norma.schema :as schema])
   (:import
    (java.io File)
+   (java.nio.charset StandardCharsets)
+   (java.nio.file AtomicMoveNotSupportedException CopyOption Files Path StandardCopyOption)
    (java.util.regex Pattern)))
 
 (set! *warn-on-reflection* true)
@@ -245,14 +247,33 @@
 ;; Thin shell: write schemas to a directory / CLI entrypoint
 ;; ---------------------------------------------------------------------------
 
+(defn- atomic-write-file!
+  [^File dir ^String filename ^String content]
+  (let [^Path dir-path (.toPath dir)
+        ^Path target (.resolve dir-path filename)
+        ^Path tmp (Files/createTempFile dir-path ".norma-schema-" ".tmp"
+                                        (make-array java.nio.file.attribute.FileAttribute 0))]
+    (try
+      (Files/writeString tmp content StandardCharsets/UTF_8 (make-array java.nio.file.OpenOption 0))
+      (try
+        (Files/move tmp target
+                    (into-array CopyOption [StandardCopyOption/ATOMIC_MOVE
+                                            StandardCopyOption/REPLACE_EXISTING]))
+        (catch AtomicMoveNotSupportedException _
+          (Files/move tmp target
+                      (into-array CopyOption [StandardCopyOption/REPLACE_EXISTING]))))
+      (catch Throwable t
+        (Files/deleteIfExists tmp)
+        (throw t)))))
+
 (defn write-schemas!
-  "Write all exported `.schema.json` files deterministically into `out-dir`."
+  "Write all exported `.schema.json` files deterministically and atomically into `out-dir`."
   [out-dir]
   (result/let-ok [files (export-all-json)]
                  (let [^File dir (io/file out-dir)]
                    (.mkdirs dir)
                    (doseq [[filename content] files]
-                     (spit (io/file dir ^String filename) content))
+                     (atomic-write-file! dir filename content))
                    (result/ok (vec (keys files))))))
 
 (defn- parse-out-dir

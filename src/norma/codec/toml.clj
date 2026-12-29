@@ -23,43 +23,45 @@
      :column (.column pos)}))
 
 (defn- toml-val->clj
-  [v path keywordize? errs-atom]
+  "Purely convert a `TomlTable` / `TomlArray` value into Clojure data, returning `[value errors]`."
+  [v path keywordize?]
   (cond
     (instance? TomlTable v)
     (let [^TomlTable tbl v]
       (reduce
-       (fn [acc ^String k]
+       (fn [[acc errs] ^String k]
          (let [k' (if keywordize? (keyword k) k)
-               elem (.get tbl (Collections/singletonList k))]
-           (assoc acc k' (toml-val->clj elem (conj path k) keywordize? errs-atom))))
-       {}
+               elem (.get tbl (Collections/singletonList k))
+               [v' v-errs] (toml-val->clj elem (conj path k) keywordize?)]
+           [(assoc acc k' v') (into errs v-errs)]))
+       [{} []]
        (sort (.keySet tbl))))
 
     (instance? TomlArray v)
     (let [^TomlArray arr v
           n (.size arr)]
-      (mapv (fn [i]
-              (toml-val->clj (.get arr (int i)) (conj path i) keywordize? errs-atom))
-            (range n)))
+      (reduce
+       (fn [[acc errs] i]
+         (let [[v' v-errs] (toml-val->clj (.get arr (int i)) (conj path i) keywordize?)]
+           [(conj acc v') (into errs v-errs)]))
+       [[] []]
+       (range n)))
 
     (or (instance? Double v) (instance? Float v))
     (let [d (double v)]
       (if (or (Double/isNaN d) (Double/isInfinite d))
-        (do
-          (swap! errs-atom conj
-                 (result/error :toml/non-finite-float
-                               (str "Non-finite float value is not allowed: " d)
-                               path))
-          nil)
-        d))
+        [nil [(result/error :toml/non-finite-float
+                            (str "Non-finite float value is not allowed: " d)
+                            path)]]
+        [d []]))
 
     (or (instance? OffsetDateTime v)
         (instance? LocalDateTime v)
         (instance? LocalDate v)
         (instance? LocalTime v))
-    (str v)
+    [(str v) []]
 
-    :else v))
+    :else [v []]))
 
 (defn parse-string
   "Parse and validate a TOML 1.0 string via `org.tomlj/tomlj`.
@@ -88,10 +90,9 @@
                                 []
                                 (pos->span (.position e))))
                 (.errors parsed)))
-         (let [errs (atom [])
-               value (toml-val->clj parsed [] keywordize? errs)]
-           (if (seq @errs)
-             (result/errors @errs)
+         (let [[value errs] (toml-val->clj parsed [] keywordize?)]
+           (if (seq errs)
+             (result/errors errs)
              (result/ok value))))))))
 
 ;; ---------------------------------------------------------------------------
@@ -137,84 +138,93 @@
 (declare format-inline-value)
 
 (defn- format-inline-table
-  [m path errs-atom]
+  [m path]
   (let [entries (sort-by (comp key->str key) compare m)
-        parts (mapv (fn [[k v]]
-                      (let [ks (key->str k)]
-                        (str (format-key ks) " = " (format-inline-value v (conj path ks) errs-atom))))
-                    entries)]
-    (str "{" (str/join ", " parts) "}")))
+        [parts errs]
+        (reduce
+         (fn [[ps es] [k v]]
+           (let [ks (key->str k)
+                 [v-str v-errs] (format-inline-value v (conj path ks))]
+             [(conj ps (str (format-key ks) " = " v-str))
+              (into es v-errs)]))
+         [[] []]
+         entries)]
+    [(str "{" (str/join ", " parts) "}") errs]))
 
 (defn- format-inline-value
-  [v path errs-atom]
+  "Purely format a TOML inline value, returning `[rendered-str errors]`."
+  [v path]
   (cond
     (nil? v)
-    (do (swap! errs-atom conj (result/error :toml/nil-not-supported "TOML does not support null values" path))
-        "")
+    ["" [(result/error :toml/nil-not-supported "TOML does not support null values" path)]]
 
     (string? v)
-    (escape-basic-string v)
+    [(escape-basic-string v) []]
 
     (keyword? v)
-    (escape-basic-string (key->str v))
+    [(escape-basic-string (key->str v)) []]
 
     (boolean? v)
-    (if v "true" "false")
+    [(if v "true" "false") []]
 
     (integer? v)
-    (str v)
+    [(str v) []]
 
     (or (instance? Double v) (instance? Float v))
     (let [d (double v)]
       (if (or (Double/isNaN d) (Double/isInfinite d))
-        (do (swap! errs-atom conj
-                   (result/error :toml/non-finite-float
-                                 (str "Non-finite float value cannot be emitted as TOML: " d)
-                                 path))
-            "")
-        (str d)))
+        ["" [(result/error :toml/non-finite-float
+                           (str "Non-finite float value cannot be emitted as TOML: " d)
+                           path)]]
+        [(str d) []]))
 
     (or (sequential? v) (set? v))
-    (let [xs (if (set? v) (sort-by str compare v) v)]
-      (str "["
-           (str/join ", "
-                     (map-indexed
-                      (fn [idx elem]
-                        (format-inline-value elem (conj path idx) errs-atom))
-                      xs))
-           "]"))
+    (let [xs (if (set? v) (sort-by str compare v) v)
+          [parts errs]
+          (reduce
+           (fn [[ps es] [idx elem]]
+             (let [[e-str e-errs] (format-inline-value elem (conj path idx))]
+               [(conj ps e-str) (into es e-errs)]))
+           [[] []]
+           (map-indexed vector xs))]
+      [(str "[" (str/join ", " parts) "]") errs])
 
     (map? v)
-    (format-inline-table v path errs-atom)
+    (format-inline-table v path)
 
     :else
-    (do (swap! errs-atom conj
-               (result/error :toml/unsupported-type
-                             (str "Unsupported TOML value type: " (type v))
-                             path))
-        "")))
+    ["" [(result/error :toml/unsupported-type
+                       (str "Unsupported TOML value type: " (type v))
+                       path)]]))
 
 (defn- emit-table-blocks
-  [m path errs-atom]
+  "Purely emit canonical `[section]` blocks, returning `[blocks errors]`."
+  [m path]
   (let [entries (sort-by (comp key->str key) compare m)
         direct (remove (comp map? val) entries)
         subtables (filter (comp map? val) entries)
-        own-lines (cond-> []
-                    (and (seq path) (or (seq direct) (empty? subtables)))
-                    (conj (str "[" (str/join "." (map format-key path)) "]"))
-
-                    (seq direct)
-                    (into (map (fn [[k v]]
-                                 (let [ks (key->str k)]
-                                   (str (format-key ks) " = "
-                                        (format-inline-value v (conj path ks) errs-atom))))
-                               direct)))
-        child-blocks (mapcat (fn [[k v]]
-                               (emit-table-blocks v (conj path (key->str k)) errs-atom))
-                             subtables)]
-    (cond-> []
-      (seq own-lines) (conj (str/join "\n" own-lines))
-      (seq child-blocks) (into child-blocks))))
+        header (when (and (seq path) (or (seq direct) (empty? subtables)))
+                 (str "[" (str/join "." (map format-key path)) "]"))
+        [direct-lines direct-errs]
+        (reduce
+         (fn [[ls es] [k v]]
+           (let [ks (key->str k)
+                 [v-str v-errs] (format-inline-value v (conj path ks))]
+             [(conj ls (str (format-key ks) " = " v-str))
+              (into es v-errs)]))
+         [(if header [header] []) []]
+         direct)
+        [child-blocks child-errs]
+        (reduce
+         (fn [[bs es] [k v]]
+           (let [[sub-bs sub-es] (emit-table-blocks v (conj path (key->str k)))]
+             [(into bs sub-bs) (into es sub-es)]))
+         [[] direct-errs]
+         subtables)
+        blocks (cond-> []
+                 (seq direct-lines) (conj (str/join "\n" direct-lines))
+                 (seq child-blocks) (into child-blocks))]
+    [blocks child-errs]))
 
 (defn emit-string
   "Emit a Clojure map as canonical `[section]` TOML 1.0 with a trailing newline.
@@ -223,10 +233,9 @@
   [data]
   (if-not (map? data)
     (result/err :toml/root-must-be-map "TOML root document must be a map")
-    (let [errs (atom [])
-          blocks (emit-table-blocks data [] errs)]
-      (if (seq @errs)
-        (result/errors @errs)
+    (let [[blocks errs] (emit-table-blocks data [])]
+      (if (seq errs)
+        (result/errors errs)
         (let [out (if (seq blocks)
                     (str (str/join "\n\n" blocks) "\n")
                     "\n")

@@ -198,7 +198,7 @@
 
       devshells.default = {
         devshell = {
-          name = "norma";
+          name = "norma-dev";
           motd = ''
             {bold}{14}Entering norma dev shell{reset}
             Run {bold}menu{reset} to list available commands.
@@ -257,6 +257,12 @@
             command = "clj-kondo --lint src test";
             help = "Lint Clojure source and test namespaces";
             name = "lint";
+          }
+          {
+            category = "dev";
+            command = ''exec clojure -M -m norma.core "$@"'';
+            help = "Run norma CLI directly from source without building a package";
+            name = "norma";
           }
           {
             category = "dev";

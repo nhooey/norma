@@ -58,12 +58,11 @@
   (let [rules [(resolved-entry "rs/no-unwrap" "clippy"
                                {"lints" {"unwrap_used" "deny"
                                          "pedantic" {"level" "warn" "priority" -1}}
-                                "flags" ["--all-targets"]
                                 "config" {"cognitive-complexity-threshold" 20
                                           "msrv" "1.80.0"}})
                (resolved-entry "rs/expect" "clippy"
-                               {"deny" ["expect_used"]
-                                "options" {"msrv" "1.80.0"}})]
+                               {"lints" {"expect_used" "deny"}
+                                "config" {"msrv" "1.80.0"}})]
         res (clippy/compose-stage {:stage "nix-check"} rules)]
     (is (result/ok? res) (str "Errors: " (:errors res)))
     (let [files (:value res)
@@ -83,20 +82,19 @@
       (is (= {"cognitive-complexity-threshold" 20
               "msrv" "1.80.0"}
              (:value parsed-cfg)))
-      (is (= "--all-targets\n-D clippy::expect_used\n-W clippy::pedantic\n-D clippy::unwrap_used\n"
+      (is (= "-D clippy::expect_used\n-W clippy::pedantic\n-D clippy::unwrap_used\n"
              flags-str)))))
 
 (deftest shellcheck-composer-test
   (let [rules [(resolved-entry "sh/strict-braces" "shellcheck"
                                {"enable" ["require-variable-braces" "quote-safe-variables"]
-                                "options" {"shell" "bash"
-                                           "severity" "warning"
-                                           "external-sources" true}})
+                                "dialect" "bash"
+                                "severity" "warning"
+                                "external_sources" true})
                (resolved-entry "sh/allow-unused" "shellcheck"
                                {"disable" ["SC2034" "SC2154"]
-                                "options" {"shell" "bash"
-                                           "source-path" "SCRIPTDIR"}
-                                "flags" ["--format=gcc"]})]
+                                "dialect" "bash"
+                                "source_path" "SCRIPTDIR"})]
         res (shellcheck/compose-stage {:stage "pre-commit"} rules)]
     (is (result/ok? res) (str "Errors: " (:errors res)))
     (let [files (:value res)
@@ -111,20 +109,18 @@
              rc))
       (is (str/includes? flags "--severity=warning"))
       (is (str/includes? flags "--shell=bash"))
+      (is (str/includes? flags "--external-sources"))
+      (is (str/includes? flags "--source-path=SCRIPTDIR"))
       (is (str/includes? flags "--enable=quote-safe-variables,require-variable-braces"))
-      (is (str/includes? flags "--exclude=SC2034,SC2154"))
-      (is (str/includes? flags "--format=gcc")))))
+      (is (str/includes? flags "--exclude=SC2034,SC2154")))))
 
 (deftest statix-composer-test
   (let [rules [(resolved-entry "nix/core-lints" "statix"
-                               {"enable" ["bool_comparison" "empty_let_in"]
-                                "disabled" ["repeated_keys"]
-                                "ignore" [".direnv" "result"]
-                                "options" {"nix_version" "2.4"}})
+                               {"disabled" ["repeated_keys"]
+                                "ignore" [".direnv" "result"]})
                (resolved-entry "nix/more-ignores" "statix"
-                               {"disable" ["manual_inherit"]
-                                "ignore" ["target"]
-                                "options" {"nix_version" "2.4"}})]
+                               {"disabled" ["manual_inherit"]
+                                "ignore" ["target"]})]
         res (statix/compose-stage {:stage "pre-commit"} rules)]
     (is (result/ok? res) (str "Errors: " (:errors res)))
     (let [content (get-in res [:value "statix.toml"])
@@ -132,8 +128,7 @@
       (is (string? content))
       (is (result/ok? parsed))
       (is (= {"disabled" ["manual_inherit" "repeated_keys"]
-              "ignore" [".direnv" "result" "target"]
-              "nix_version" "2.4"}
+              "ignore" [".direnv" "result" "target"]}
              (:value parsed))))))
 
 (deftest command-guard-composer-test
@@ -178,43 +173,29 @@
         (is (str/includes? (:message err) "rs/allow-unwrap"))
         (is (str/includes? (:message err) "rs/deny-unwrap")))))
 
-  (testing "clippy conflicting scalar clippy.toml options name both rule_ids"
+  (testing "clippy conflicting scalar clippy.toml config options name both rule_ids"
     (let [res (clippy/compose-stage
                {:stage "nix-check"}
-               [(resolved-entry "rs/msrv-175" "clippy" {"options" {"msrv" "1.75.0"}})
-                (resolved-entry "rs/msrv-180" "clippy" {"options" {"msrv" "1.80.0"}})])]
+               [(resolved-entry "rs/msrv-175" "clippy" {"config" {"msrv" "1.75.0"}})
+                (resolved-entry "rs/msrv-180" "clippy" {"config" {"msrv" "1.80.0"}})])]
       (is (result/err? res))
       (let [err (first (:errors res))]
         (is (= :compose/conflict (:code err)))
         (is (= ["rs/msrv-175" "rs/msrv-180"] (:rule_ids err))))))
 
-  (testing "shellcheck enable/disable overlap and scalar option conflict name both rule_ids"
+  (testing "shellcheck enable/disable overlap and dialect conflict name both rule_ids"
     (let [res (shellcheck/compose-stage
                {:stage "pre-commit"}
                [(resolved-entry "sh/en-braces" "shellcheck"
                                 {"enable" ["require-variable-braces"]
-                                 "options" {"shell" "bash"}})
+                                 "dialect" "bash"})
                 (resolved-entry "sh/dis-braces" "shellcheck"
                                 {"disable" ["require-variable-braces"]
-                                 "options" {"shell" "sh"}})])]
+                                 "dialect" "sh"})])]
       (is (result/err? res))
       (is (= 2 (count (:errors res))))
       (is (every? #(= :compose/conflict (:code %)) (:errors res)))
       (is (every? #(= ["sh/dis-braces" "sh/en-braces"] (:rule_ids %)) (:errors res)))))
-
-  (testing "statix enable/disabled overlap and scalar option conflict name both rule_ids"
-    (let [res (statix/compose-stage
-               {:stage "pre-commit"}
-               [(resolved-entry "nix/require-empty" "statix"
-                                {"enable" ["empty_let_in"]
-                                 "options" {"nix_version" "2.4"}})
-                (resolved-entry "nix/disable-empty" "statix"
-                                {"disabled" ["empty_let_in"]
-                                 "options" {"nix_version" "2.3"}})])]
-      (is (result/err? res))
-      (is (= 2 (count (:errors res))))
-      (is (every? #(= :compose/conflict (:code %)) (:errors res)))
-      (is (every? #(= ["nix/disable-empty" "nix/require-empty"] (:rule_ids %)) (:errors res)))))
 
   (testing "command-guard fails closed on parser: regex, missing parser, and regex keys"
     (doseq [bad-frag [{"parser" "regex" "match" {"command" "rm"}}
@@ -415,8 +396,7 @@
              (str "rs/rule-" idx)
              "clippy"
              {"lints" {l lvl}
-              "flags" ["--all-targets"]
-              "options" {"msrv" msrv}}))
+              "config" {"msrv" msrv}}))
           (range)
           lints)))
 
@@ -426,7 +406,7 @@
                    (gen/elements ["SC2034" "SC2086" "SC2154" "SC2155" "require-variable-braces" "quote-safe-variables"])
                    {:min-elements 2 :max-elements 6})
             split-idx (gen/choose 1 (dec (count codes)))
-            sh (gen/elements ["bash" "sh" "dash"])]
+            sh (gen/elements ["bash" "sh" "dash" "ksh"])]
     (let [en-pool (subvec codes 0 split-idx)
           dis-pool (subvec codes split-idx)]
       (mapv (fn [idx]
@@ -435,7 +415,8 @@
                "shellcheck"
                {"enable" [(nth en-pool (mod idx (count en-pool)))]
                 "disable" [(nth dis-pool (mod idx (count dis-pool)))]
-                "options" {"shell" sh}}))
+                "dialect" sh
+                "severity" "warning"}))
             (range n)))))
 
 (def ^:private gen-statix-rules
@@ -443,20 +424,14 @@
             lints (gen/vector-distinct
                    (gen/elements ["bool_comparison" "empty_let_in" "empty_pattern"
                                   "manual_inherit" "repeated_keys" "useless_parens"])
-                   {:min-elements 2 :max-elements 6})
-            split-idx (gen/choose 1 (dec (count lints)))
-            nix-ver (gen/elements ["2.3" "2.4"])]
-    (let [en-pool (subvec lints 0 split-idx)
-          dis-pool (subvec lints split-idx)]
-      (mapv (fn [idx]
-              (resolved-entry
-               (str "nix/rule-" idx)
-               "statix"
-               {"enable" [(nth en-pool (mod idx (count en-pool)))]
-                "disabled" [(nth dis-pool (mod idx (count dis-pool)))]
-                "ignore" [".direnv" (str "gen-" idx)]
-                "options" {"nix_version" nix-ver}}))
-            (range n)))))
+                   {:min-elements 1 :max-elements 6})]
+    (mapv (fn [idx]
+            (resolved-entry
+             (str "nix/rule-" idx)
+             "statix"
+             {"disabled" [(nth lints (mod idx (count lints)))]
+              "ignore" [".direnv" (str "gen-" idx)]}))
+          (range n))))
 
 (def ^:private gen-command-guard-rules
   (gen/let [n (gen/choose 1 5)

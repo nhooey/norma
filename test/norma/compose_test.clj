@@ -155,24 +155,49 @@
 
 (deftest golangci-lint-v2-composer-test
   (let [rules [(resolved-entry "go/errcheck" "golangci-lint"
-                               {"linters" ["errcheck"]
-                                "settings" {"errcheck" {"check-type-assertions" true}}})
+                               {"default" "standard"
+                                "enable" ["bodyclose" "errcheck"]
+                                "disable" ["exhaustruct"]
+                                "settings" {"errcheck" {"check-type-assertions" true}}
+                                "exclusions" {"presets" ["comments"]
+                                              "rules" [{"path" "_test\\.go" "linters" ["errcheck"]}]}
+                                "formatters" {"enable" ["gofmt"]
+                                              "settings" {"gofmt" {"simplify" true}}}})
                (resolved-entry "go/govet" "golangci-lint"
-                               {"linters" ["govet" "staticcheck"]
-                                "settings" {"govet" {"enable" ["shadow"]}}})]
+                               {"default" "standard"
+                                "enable" ["govet" "staticcheck"]
+                                "settings" {"govet" {"enable" ["shadow"]}}
+                                "exclusions" {"presets" ["std-error-handling"]}
+                                "formatters" {"enable" ["goimports"]}})]
         res (golangci-lint/compose-stage {:stage "nix-check"} rules)]
-    (is (result/ok? res))
-    (let [content (get-in res [:value ".golangci.yml"])
+    (is (result/ok? res) (str "Errors: " (:errors res)))
+    (let [content (get-in res [:value ".golangci.yaml"])
           parsed (yaml/parse-string content)]
       (is (string? content))
       (is (or (str/includes? content "version: '2'")
               (str/includes? content "version: \"2\"")))
       (is (result/ok? parsed))
       (is (= {"version" "2"
-              "linters" {"default" "none"
-                         "enable" ["errcheck" "govet" "staticcheck"]
+              "linters" {"default" "standard"
+                         "enable" ["bodyclose" "errcheck" "govet" "staticcheck"]
+                         "disable" ["exhaustruct"]
                          "settings" {"errcheck" {"check-type-assertions" true}
-                                     "govet" {"enable" ["shadow"]}}}}
+                                     "govet" {"enable" ["shadow"]}}
+                         "exclusions" {"presets" ["comments" "std-error-handling"]
+                                       "rules" [{"path" "_test\\.go" "linters" ["errcheck"]}]}}
+              "formatters" {"enable" ["gofmt" "goimports"]
+                            "settings" {"gofmt" {"simplify" true}}}}
+             (:value parsed)))))
+
+  (testing "golangci-lint defaults to \"none\" when no fragment declares default"
+    (let [res (golangci-lint/compose-stage
+               {:stage "nix-check"}
+               [(resolved-entry "go/bodyclose" "golangci-lint" {"enable" ["bodyclose"]})])
+          parsed (yaml/parse-string (get-in res [:value ".golangci.yaml"]))]
+      (is (result/ok? res))
+      (is (= {"version" "2"
+              "linters" {"default" "none"
+                         "enable" ["bodyclose"]}}
              (:value parsed))))))
 
 ;; ---------------------------------------------------------------------------
@@ -224,19 +249,21 @@
         (is (= :compose/conflict (:code err)))
         (is (= ["clj/unused-err" "clj/unused-off"] (:rule_ids err))))))
 
-  (testing "golangci-lint conflicting linter settings fail closed"
+  (testing "golangci-lint conflicting linter settings, enable/disable overlap, and default mismatch fail closed"
     (let [res (golangci-lint/compose-stage
                {:stage "nix-check"}
                [(resolved-entry "go/err-strict" "golangci-lint"
-                                {"linters" ["errcheck"]
+                                {"default" "standard"
+                                 "enable" ["errcheck"]
                                  "settings" {"errcheck" {"check-type-assertions" true}}})
                 (resolved-entry "go/err-loose" "golangci-lint"
-                                {"linters" ["errcheck"]
+                                {"default" "none"
+                                 "disable" ["errcheck"]
                                  "settings" {"errcheck" {"check-type-assertions" false}}})])]
       (is (result/err? res))
-      (let [err (first (:errors res))]
-        (is (= :compose/conflict (:code err)))
-        (is (= ["go/err-loose" "go/err-strict"] (:rule_ids err))))))
+      (is (= 3 (count (:errors res))))
+      (is (every? #(= :compose/conflict (:code %)) (:errors res)))
+      (is (every? #(= ["go/err-loose" "go/err-strict"] (:rule_ids %)) (:errors res)))))
 
   (testing "ast-grep slug collision fails closed with both rule_ids"
     (let [res (ast-grep/compose-stage
@@ -311,7 +338,7 @@
                    "cost_class" "medium"
                    "scope" "package"
                    "supports_scopes" ["package" "repo"]
-                   "fragment" {"linters" ["errcheck" "govet"]}
+                   "fragment" {"enable" ["errcheck" "govet"]}
                    "default_placement" {"stages" ["nix-check"] "mode" "error"}}]}
         policy {"schema_version" "1.0"
                 "targets" {"forge" "local-nix"
@@ -339,8 +366,8 @@
         (is (= {"extend" ".norma/stages/pre-commit/ruff.toml"} root-ruff))
         (is (= (get files ".norma/stages/pre-commit/clj-kondo.edn")
                (get root-projections ".clj-kondo/config.edn")))
-        (is (= (get files ".norma/stages/nix-check/.golangci.yml")
-               (get root-projections ".golangci.yml")))
+        (is (= (get files ".norma/stages/nix-check/.golangci.yaml")
+               (get root-projections ".golangci.yaml")))
         (is (= (get files ".norma/stages/pre-commit/.rumdl.toml")
                (get root-projections ".rumdl.toml")))))))
 
@@ -434,12 +461,14 @@
   (gen/let [linters (gen/vector-distinct
                      (gen/elements ["errcheck" "govet" "ineffassign" "staticcheck" "unused"])
                      {:min-elements 1 :max-elements 5})
+            default-mode (gen/elements ["none" "standard"])
             check-ta gen/boolean]
     (mapv (fn [idx l]
             (resolved-entry
              (str "go/rule-" idx)
              "golangci-lint"
-             (cond-> {"linters" [l]}
+             (cond-> {"default" default-mode
+                      "enable" [l]}
                (= l "errcheck") (assoc "settings" {"errcheck" {"check-type-assertions" check-ta}}))))
           (range)
           linters)))

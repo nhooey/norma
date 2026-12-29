@@ -67,8 +67,8 @@ ruff check --no-cache --config "${out_dir}/.norma/stages/pre-commit/ruff.toml" "
 (cd "${out_dir}" && ruff check --no-cache --config ruff.toml "${samples_dir}/sample.py")
 
 echo "Verifying golangci-lint v2 staged & root configs..."
-golangci-lint config verify --config "${out_dir}/.norma/stages/nix-check/.golangci.yml"
-golangci-lint config verify --config "${out_dir}/.golangci.yml"
+golangci-lint config verify --config "${out_dir}/.norma/stages/nix-check/.golangci.yaml"
+golangci-lint config verify --config "${out_dir}/.golangci.yaml"
 
 echo "Verifying clippy staged configs..."
 test -s "${out_dir}/.norma/stages/nix-check/clippy-lints.toml"
