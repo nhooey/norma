@@ -389,3 +389,10 @@
       (testing "missing policy file returns exit 3 (I/O error)"
         (let [res (cli/run-cli ["explain" "--repo" repo "--policy" "does-not-exist.yaml"])]
           (is (= 3 (:exit res))))))))
+
+(deftest main-shuts-down-agents-on-exit-zero-test
+  (let [shutdown-called (volatile! false)]
+    (with-redefs [clojure.core/shutdown-agents (fn [] (vreset! shutdown-called true))
+                  cli/run-cli (fn [_ _] {:exit 0 :stdout "ok\n" :stderr ""})]
+      (is (= "ok\n" (with-out-str (cli/-main "--version"))))
+      (is (true? @shutdown-called)))))
