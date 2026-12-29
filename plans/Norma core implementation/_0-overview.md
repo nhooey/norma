@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - foundation-and-flake-goal
   - exchange-schemas-and-capabilities-goal

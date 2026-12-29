@@ -1,0 +1,9 @@
+files:
+- nix/scripts/**
+- tools/**
+id: shell.no-eval
+language: bash
+message: Avoid eval in shell scripts; invoke commands directly with explicit argument arrays.
+rule:
+  pattern: eval $$$ARGS
+severity: error

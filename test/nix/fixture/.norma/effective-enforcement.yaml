@@ -1,0 +1,88 @@
+bypass_surfaces:
+- core_hooks_path_override
+- git_no_verify
+- lefthook_env_skip
+capability_gaps: []
+rule_summary:
+  markdown.rumdl:
+    bypass_surfaces:
+    - core_hooks_path_override
+    - git_no_verify
+    - lefthook_env_skip
+    capability_gaps: []
+    enforced_buckets:
+    - local_vcs
+    - nix_check
+    fail_policy: fail_closed
+    has_non_bypassable_anchor: true
+    highest_strength: deterministic
+    wiring_status: verified
+  shell.no-eval:
+    bypass_surfaces:
+    - core_hooks_path_override
+    - git_no_verify
+    - lefthook_env_skip
+    capability_gaps: []
+    enforced_buckets:
+    - local_vcs
+    - nix_check
+    fail_policy: fail_closed
+    has_non_bypassable_anchor: true
+    highest_strength: deterministic
+    wiring_status: verified
+schema_version: '1.0'
+targets:
+  lefthook:
+    forge_gate: []
+    in_loop: []
+    local_vcs:
+    - bypass_surfaces:
+      - core_hooks_path_override
+      - git_no_verify
+      - lefthook_env_skip
+      capability_gaps: []
+      enforcement_strength: deterministic
+      fail_policy: fail_closed
+      mode: error
+      rule_id: shell.no-eval
+      stage: pre-commit
+      tool: ast-grep
+      wiring_status: verified
+    - bypass_surfaces:
+      - core_hooks_path_override
+      - git_no_verify
+      - lefthook_env_skip
+      capability_gaps: []
+      enforcement_strength: deterministic
+      fail_policy: fail_closed
+      mode: error
+      rule_id: markdown.rumdl
+      stage: pre-commit
+      tool: rumdl
+      wiring_status: verified
+    nix_check: []
+    periodic: []
+  local-nix:
+    forge_gate: []
+    in_loop: []
+    local_vcs: []
+    nix_check:
+    - bypass_surfaces: []
+      capability_gaps: []
+      enforcement_strength: deterministic
+      fail_policy: fail_closed
+      mode: error
+      rule_id: shell.no-eval
+      stage: nix-check
+      tool: ast-grep
+      wiring_status: verified
+    - bypass_surfaces: []
+      capability_gaps: []
+      enforcement_strength: deterministic
+      fail_policy: fail_closed
+      mode: error
+      rule_id: markdown.rumdl
+      stage: nix-check
+      tool: rumdl
+      wiring_status: verified
+    periodic: []

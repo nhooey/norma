@@ -44,6 +44,14 @@
 (def ^:private inferential-kinds
   #{"prompt_judge" "agent_reviewer" "holdout_scenario"})
 
+(def ^:private tool-file-globs
+  "Default file globs per built-in deterministic tool when explicit `--files` contain mixed paths."
+  {"clj-kondo" ["**/*.clj" "**/*.cljs" "**/*.cljc" "**/*.edn"]
+   "rumdl" ["**/*.md" "**/*.markdown"]
+   "ruff" ["**/*.py" "**/*.pyi"]
+   "shellcheck" ["**/*.sh" "**/*.bash"]
+   "statix" ["**/*.nix"]})
+
 ;; ---------------------------------------------------------------------------
 ;; Pure helpers: glob matching, path normalization, and subprocess exec wrapper
 ;; ---------------------------------------------------------------------------
@@ -395,74 +403,80 @@
         strength (if (= "fail_open" fail-policy)
                    "bypassable_deterministic"
                    "deterministic")
+        globs (get tool-file-globs tool)
+        scoped-files (if (and (seq files) (seq globs))
+                       (filter-files-by-globs files globs)
+                       (vec files))
         autofix? (and (= stage "post-edit")
                       (contains? #{"safe" "unsafe"} autofix))]
-    (if (and autofix? (seq files))
-      ;; Per-file FileChannel/lock + before/after unified diff capture for post-edit autofix
-      (loop [remaining (vec files)
-             all-findings []
-             diffs []]
-        (if (empty? remaining)
-          (result/ok {:findings all-findings
-                      :autofix-diffs diffs
-                      :skipped 0})
-          (let [rel-file (first remaining)
-                abs-file (if (fs/absolute? rel-file)
-                           (fs/path rel-file)
-                           (fs/path repo-dir rel-file))
+    (if (and (seq files) (seq globs) (empty? scoped-files))
+      (result/ok {:findings [] :skipped 1})
+      (if (and autofix? (seq scoped-files))
+        ;; Per-file FileChannel/lock + before/after unified diff capture for post-edit autofix
+        (loop [remaining (vec scoped-files)
+               all-findings []
+               diffs []]
+          (if (empty? remaining)
+            (result/ok {:findings all-findings
+                        :autofix-diffs diffs
+                        :skipped 0})
+            (let [rel-file (first remaining)
+                  abs-file (if (fs/absolute? rel-file)
+                             (fs/path rel-file)
+                             (fs/path repo-dir rel-file))
+                  step-res
+                  (sio/with-file-lock
+                    abs-file
+                    (cond-> {}
+                      lock-dir (assoc :lock-dir lock-dir)
+                      lock-timeout-ms (assoc :timeout-ms lock-timeout-ms))
+                    (fn []
+                      (let [before-res (sio/read-utf8-file abs-file)
+                            before-str (when (result/ok? before-res) (:value before-res))
+                            argv (build-tool-argv tool config-path [rel-file] true)]
+                        (result/let-ok
+                         [proc-res (runner argv {:dir repo-dir})]
+                         (let [after-res (sio/read-utf8-file abs-file)
+                               after-str (when (result/ok? after-res) (:value after-res))
+                               udiff (when (and (string? before-str) (string? after-str))
+                                       (sio/unified-diff rel-file before-str after-str))
+                               parsed-fs (parse-tool-findings tool
+                                                              (:exit proc-res)
+                                                              (:out proc-res)
+                                                              (:err proc-res)
+                                                              strength)
+                               fixed-fs (if udiff
+                                          (conj parsed-fs
+                                                (assoc (default-finding tool
+                                                                        (str tool ".autofix")
+                                                                        "advisory"
+                                                                        (str "Autofix modified '" rel-file "'")
+                                                                        strength)
+                                                       "path" rel-file
+                                                       "autofix_applied" true))
+                                          parsed-fs)]
+                           (result/ok {:findings fixed-fs
+                                       :diff udiff}))))))]
+              (if (result/err? step-res)
                 step-res
-                (sio/with-file-lock
-                  abs-file
-                  (cond-> {}
-                    lock-dir (assoc :lock-dir lock-dir)
-                    lock-timeout-ms (assoc :timeout-ms lock-timeout-ms))
-                  (fn []
-                    (let [before-res (sio/read-utf8-file abs-file)
-                          before-str (when (result/ok? before-res) (:value before-res))
-                          argv (build-tool-argv tool config-path [rel-file] true)]
-                      (result/let-ok
-                       [proc-res (runner argv {:dir repo-dir})]
-                       (let [after-res (sio/read-utf8-file abs-file)
-                             after-str (when (result/ok? after-res) (:value after-res))
-                             udiff (when (and (string? before-str) (string? after-str))
-                                     (sio/unified-diff rel-file before-str after-str))
-                             parsed-fs (parse-tool-findings tool
-                                                            (:exit proc-res)
-                                                            (:out proc-res)
-                                                            (:err proc-res)
-                                                            strength)
-                             fixed-fs (if udiff
-                                        (conj parsed-fs
-                                              (assoc (default-finding tool
-                                                                      (str tool ".autofix")
-                                                                      "advisory"
-                                                                      (str "Autofix modified '" rel-file "'")
-                                                                      strength)
-                                                     "path" rel-file
-                                                     "autofix_applied" true))
-                                        parsed-fs)]
-                         (result/ok {:findings fixed-fs
-                                     :diff udiff}))))))]
-            (if (result/err? step-res)
-              step-res
-              (recur (rest remaining)
-                     (into all-findings (:findings (:value step-res)))
-                     (cond-> diffs
-                       (:diff (:value step-res)) (conj (:diff (:value step-res)))))))))
-      ;; Standard non-autofix deterministic invocation
-      (let [argv (build-tool-argv tool config-path files false)]
-        (if-not argv
-          (result/err :runner/untrusted-tool
-                      (str "Tool '" tool "' is not a trusted built-in adapter")
-                      [tool])
-          (result/let-ok
-           [proc-res (runner argv {:dir repo-dir})]
-           (result/ok {:findings (parse-tool-findings tool
-                                                      (:exit proc-res)
-                                                      (:out proc-res)
-                                                      (:err proc-res)
-                                                      strength)
-                       :skipped 0})))))))
+                (recur (rest remaining)
+                       (into all-findings (:findings (:value step-res)))
+                       (cond-> diffs
+                         (:diff (:value step-res)) (conj (:diff (:value step-res)))))))))
+        ;; Standard non-autofix deterministic invocation
+        (let [argv (build-tool-argv tool config-path scoped-files false)]
+          (if-not argv
+            (result/err :runner/untrusted-tool
+                        (str "Tool '" tool "' is not a trusted built-in adapter")
+                        [tool])
+            (result/let-ok
+             [proc-res (runner argv {:dir repo-dir})]
+             (result/ok {:findings (parse-tool-findings tool
+                                                        (:exit proc-res)
+                                                        (:out proc-res)
+                                                        (:err proc-res)
+                                                        strength)
+                         :skipped 0}))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Rubric bundle execution: `hybrid_gate` pre-filters + trusted external runners

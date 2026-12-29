@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+set -euo pipefail
+
+# Verify all derivations and pure-Nix outputs produced by eval-module.nix.
+test -f "${driftCheck}"
+test -f "${wiringCheck}"
+test -f "${nixCheck}"
+test -f "${astGrepConfigPath}"
+test -f "${effectiveEnforcement}/effective-enforcement.yaml"
+
+grep -q 'wiring_status: verified' "${effectiveEnforcement}/effective-enforcement.yaml"
+grep -q 'enforcement_strength: deterministic' "${effectiveEnforcement}/effective-enforcement.yaml"
+
+touch "${out}"

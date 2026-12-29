@@ -1,0 +1,8 @@
+files:
+- scripts/**
+id: shell.no-eval
+language: bash
+message: Avoid eval in shell scripts.
+rule:
+  pattern: eval $$$ARGS
+severity: error

@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - thin-stage-runner-and-cli
 touches:

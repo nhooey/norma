@@ -74,13 +74,17 @@
                  {:type :exact :path ".git/hooks/pre-push" :format :git-hook-script :stage "pre-push"}]})
 
 (def ^:private forge-path-patterns
-  {"local-nix" [{:type :exact :path "flake.nix" :format :flake-nix}]
+  {"local-nix" [{:type :exact :path "flake.nix" :format :flake-nix}
+                {:type :exact :path "dev/flake-module.nix" :format :flake-nix}]
    "github" [{:type :prefix :prefix ".github/workflows/" :exts #{".yml" ".yaml"} :format :ci-workflow-yaml}
-             {:type :exact :path "flake.nix" :format :flake-nix}]
+             {:type :exact :path "flake.nix" :format :flake-nix}
+             {:type :exact :path "dev/flake-module.nix" :format :flake-nix}]
    "forgejo" [{:type :prefix :prefix ".forgejo/workflows/" :exts #{".yml" ".yaml"} :format :ci-workflow-yaml}
-              {:type :exact :path "flake.nix" :format :flake-nix}]
+              {:type :exact :path "flake.nix" :format :flake-nix}
+              {:type :exact :path "dev/flake-module.nix" :format :flake-nix}]
    "gitlab" [{:type :exact :path ".gitlab-ci.yml" :format :gitlab-ci-yaml}
-             {:type :exact :path "flake.nix" :format :flake-nix}]})
+             {:type :exact :path "flake.nix" :format :flake-nix}
+             {:type :exact :path "dev/flake-module.nix" :format :flake-nix}]})
 
 (def ^:private status-rank
   {"verified" 0
@@ -407,7 +411,8 @@
        :reason (str "File '" path "' exceeds max size")}
       (let [explicit-cli? (stage-wired-command? content "nix-check")
             flake-module? (boolean (or (re-find #"norma\.flakeModules\b" content)
-                                       (re-find #"norma\.enable\s*=\s*true" content)))
+                                       (re-find #"norma\.enable\s*=\s*true" content)
+                                       (re-find #"(?s)\bnorma\s*=\s*\{[^}]*\benable\s*=\s*true\b" content)))
             ambiguous? (norma-ambiguous-command? content)]
         (cond
           (or explicit-cli? flake-module?)

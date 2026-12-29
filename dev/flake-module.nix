@@ -6,6 +6,7 @@
   imports = [
     inputs.devshell.flakeModule
     inputs.nix-dev-modules.flakeModules.default
+    inputs.self.flakeModules.default
     inputs.treefmt-nix.flakeModule
   ];
 
@@ -56,6 +57,14 @@
           ../tools
         ];
       };
+
+      flakeModuleEval = import ../test/nix/eval-module.nix {
+        inherit pkgs system;
+        inherit (inputs) flake-parts;
+        normaFlake = inputs.self;
+        harnessSpecs = inputs.agent-harness-specs.packages.${system}.registry;
+        normaPkg = config.packages.default;
+      };
     in
     {
       clojureRepl = {
@@ -78,6 +87,19 @@
         };
       };
 
+      norma = {
+        enable = true;
+        package = config.packages.default;
+        policyFile = "norma.yaml";
+        catalogs = [ "checks/self.yaml" ];
+        repoRoot = ../.;
+        extraTools = [
+          pkgs.ast-grep
+          pkgs.clj-kondo
+          pkgs.rumdl
+        ];
+      };
+
       nixDevModules = {
         devFlakeInputShadowing.enable = true;
         flakeLockHygiene.enable = true;
@@ -85,7 +107,8 @@
         lefthook = {
           enable = true;
           root = ../.;
-          noAutoInstall = true;
+          noAutoInstall = config.norma.lefthook.no_auto_install;
+          preCommit.extraJobs = config.norma.lefthook.preCommitJobs;
           prePush = {
             clojure.enable = true;
             nix.enable = true;
@@ -106,7 +129,13 @@
         };
       };
 
-      treefmt.programs.cljfmt.enable = true;
+      treefmt = {
+        programs.cljfmt.enable = true;
+        settings.global.excludes = [
+          ".norma/**"
+          "test/nix/fixture/.norma/**"
+        ];
+      };
 
       checks = {
         clj-kondo = pkgs.runCommand "norma-clj-kondo" {
@@ -154,6 +183,14 @@
 
         conformance-jvm = mkConformanceCheck "jvm" config.packages.norma-jvm;
         conformance-leyden = mkConformanceCheck "leyden" config.packages.norma-leyden;
+
+        flake-module-test = pkgs.runCommand "norma-flake-module-test" {
+          driftCheck = flakeModuleEval.norma-drift;
+          wiringCheck = flakeModuleEval.norma-wiring;
+          nixCheck = flakeModuleEval.norma-nix-check;
+          effectiveEnforcement = flakeModuleEval.norma-effective-enforcement;
+          astGrepConfigPath = flakeModuleEval.astGrepPath;
+        } (builtins.readFile ../tools/check-flake-module);
       }
       // lib.optionalAttrs supportsGraal {
         conformance-graal = mkConformanceCheck "graal" config.packages.norma-graal;
@@ -182,11 +219,14 @@
           cljPkgs.deps-lock
           config.treefmt.build.wrapper
           inputs.declarative-plans.packages.${system}.plans
+          pkgs.ast-grep
           pkgs.babashka
           pkgs.check-jsonschema
+          pkgs.clj-kondo
           pkgs.cljfmt
           pkgs.git
           pkgs.jq
+          pkgs.rumdl
           pkgs.shfmt
         ];
 

@@ -1,0 +1,4 @@
+[global]
+disable = ["MD013"]
+enable = ["MD001", "MD009", "MD012"]
+exclude = [".agents/**", ".norma/**", "spec/**"]
