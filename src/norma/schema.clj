@@ -182,13 +182,28 @@
 
    "golangci-lint"
    [:map {:closed true}
-    ["linters" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
-    ["settings" {:optional true} [:map-of [:ref :norma.defs/non_empty_string] :any]]]
+    ["default" {:optional true} [:enum "standard" "all" "none" "fast"]]
+    ["enable" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
+    ["disable" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
+    ["settings" {:optional true} [:map-of [:ref :norma.defs/non_empty_string] :any]]
+    ["exclusions" {:optional true}
+     [:map {:closed true}
+      ["presets" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
+      ["rules" {:optional true} [:vector [:map-of [:ref :norma.defs/non_empty_string] :any]]]]]
+    ["formatters" {:optional true}
+     [:map {:closed true}
+      ["enable" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
+      ["settings" {:optional true} [:map-of [:ref :norma.defs/non_empty_string] :any]]]]]
 
    "clippy"
    [:map {:closed true}
     ["lints" {:optional true}
-     [:map-of [:ref :norma.defs/non_empty_string] [:enum "allow" "warn" "deny" "forbid"]]]
+     [:map-of [:ref :norma.defs/non_empty_string]
+      [:or
+       [:enum "allow" "warn" "deny" "forbid"]
+       [:map {:closed true}
+        ["level" [:enum "allow" "warn" "deny" "forbid"]]
+        ["priority" {:optional true} :int]]]]]
     ["config" {:optional true} [:map-of [:ref :norma.defs/non_empty_string] :any]]]
 
    "shellcheck"
@@ -196,7 +211,9 @@
     ["enable" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
     ["disable" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
     ["severity" {:optional true} [:enum "error" "warning" "info" "style"]]
-    ["shell" {:optional true} [:enum "sh" "bash" "dash" "ksh"]]]
+    ["dialect" {:optional true} [:enum "sh" "bash" "dash" "ksh"]]
+    ["external_sources" {:optional true} :boolean]
+    ["source_path" {:optional true} [:ref :norma.defs/non_empty_string]]]
 
    "statix"
    [:map {:closed true}

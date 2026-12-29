@@ -1,22 +1,28 @@
 (ns norma.codec.yaml
   "Strict YAML 1.2 Core Schema parser and canonical block emitter.
 
-  Uses `org.snakeyaml/snakeyaml-engine` with `CoreSchema` so `on`/`off`/`yes`/`no`
-  and ISO-8601 values stay strings while duplicate keys, anchors, aliases, merge
-  keys, non-finite floats, multi-document streams, and oversized inputs are rejected."
+  Uses `org.snakeyaml/snakeyaml-engine` with `CoreSchema` in a single parse pass
+  (`Parse` -> pure event validation -> `Composer` -> `StandardConstructor`) so
+  `on`/`off`/`yes`/`no` and ISO-8601 values stay strings while duplicate keys,
+  anchors, aliases, merge keys, non-finite floats, multi-document streams, and
+  oversized inputs are rejected with exact spans."
   (:require
    [clojure.string :as str]
    [norma.result :as result])
   (:import
    (java.nio.charset StandardCharsets)
    (java.util ArrayList LinkedHashMap List Map Optional)
-   (org.snakeyaml.engine.v2.api Dump DumpSettings Load LoadSettings)
+   (org.snakeyaml.engine.v2.api Dump DumpSettings LoadSettings)
    (org.snakeyaml.engine.v2.api.lowlevel Parse)
-   (org.snakeyaml.engine.v2.common FlowStyle)
-   (org.snakeyaml.engine.v2.events AliasEvent DocumentStartEvent Event MappingEndEvent
-                                   MappingStartEvent NodeEvent ScalarEvent
-                                   SequenceEndEvent SequenceStartEvent)
+   (org.snakeyaml.engine.v2.common Anchor FlowStyle)
+   (org.snakeyaml.engine.v2.composer Composer)
+   (org.snakeyaml.engine.v2.constructor StandardConstructor)
+   (org.snakeyaml.engine.v2.events AliasEvent DocumentStartEvent Event
+                                   MappingEndEvent MappingStartEvent NodeEvent
+                                   ScalarEvent SequenceEndEvent SequenceStartEvent)
    (org.snakeyaml.engine.v2.exceptions Mark MarkedYamlEngineException YamlEngineException)
+   (org.snakeyaml.engine.v2.nodes Node)
+   (org.snakeyaml.engine.v2.parser Parser)
    (org.snakeyaml.engine.v2.schema CoreSchema)))
 
 (set! *warn-on-reflection* true)
@@ -62,10 +68,11 @@
     :map-val (conj (pop stack) :map-key)
     stack))
 
-(defn- validate-event-stream
-  [^LoadSettings settings ^String s]
-  (let [parser (Parse. settings)
-        {:keys [errors]}
+(defn- validate-events
+  "Purely validate an already-parsed sequence of SnakeYAML `Event`s for forbidden
+  multi-document streams, anchors, aliases, and `<<` merge keys."
+  [events]
+  (let [{:keys [errors]}
         (reduce
          (fn [{:keys [stack docs] :as acc} ^Event ev]
            (let [span (mark->span (.getStartMark ev))]
@@ -98,7 +105,7 @@
                    (update :errors conj
                            (result/error :yaml/anchor-forbidden
                                          (str "YAML anchor '&"
-                                              (.getValue ^org.snakeyaml.engine.v2.common.Anchor (.get anchor))
+                                              (.getValue ^Anchor (.get anchor))
                                               "' is not allowed")
                                          []
                                          span))))
@@ -110,7 +117,7 @@
                    (update :errors conj
                            (result/error :yaml/anchor-forbidden
                                          (str "YAML anchor '&"
-                                              (.getValue ^org.snakeyaml.engine.v2.common.Anchor (.get anchor))
+                                              (.getValue ^Anchor (.get anchor))
                                               "' is not allowed")
                                          []
                                          span))))
@@ -136,7 +143,7 @@
                    (update :errors conj
                            (result/error :yaml/anchor-forbidden
                                          (str "YAML anchor '&"
-                                              (.getValue ^org.snakeyaml.engine.v2.common.Anchor (.get anchor))
+                                              (.getValue ^Anchor (.get anchor))
                                               "' is not allowed")
                                          []
                                          span))
@@ -150,50 +157,72 @@
 
                :else acc)))
          {:stack [] :docs 0 :errors []}
-         (.parseString parser s))]
+         events)]
     (if (seq errors)
       (result/errors errors)
-      (result/ok nil))))
+      (result/ok events))))
+
+(defn- events->parser
+  "Adapt a pre-parsed vector of `Event` objects to SnakeYAML's `Parser` interface
+  so `Composer` consumes them directly without re-lexing or re-parsing the input."
+  ^Parser [events]
+  (let [n (count events)
+        idx (volatile! 0)]
+    (reify Parser
+      (hasNext [_] (< (long @idx) n))
+      (peekEvent [_]
+        (let [i (long @idx)]
+          (when (< i n)
+            (nth events i))))
+      (checkEvent [_ choice]
+        (let [i (long @idx)]
+          (if (< i n)
+            (= choice (.getEventId ^Event (nth events i)))
+            false)))
+      (next [_]
+        (let [i (long @idx)]
+          (vswap! idx inc)
+          (nth events i))))))
 
 (defn- java->clj
-  [x path keywordize? errs-atom]
+  "Purely convert a SnakeYAML-constructed Java value into Clojure data, returning `[value errors]`."
+  [x path keywordize?]
   (cond
-    (nil? x) nil
+    (nil? x) [nil []]
 
     (instance? Map x)
     (reduce-kv
-     (fn [m k v]
+     (fn [[m errs] k v]
        (let [k' (cond
                   (and keywordize? (string? k)) (keyword k)
                   (instance? Integer k) (long ^Integer k)
                   :else k)
              seg (if (keyword? k') (name k') (str k'))
-             v' (java->clj v (conj path seg) keywordize? errs-atom)]
-         (assoc m k' v')))
-     {}
+             [v' v-errs] (java->clj v (conj path seg) keywordize?)]
+         [(assoc m k' v') (into errs v-errs)]))
+     [{} []]
      x)
 
     (instance? List x)
-    (vec (map-indexed
-          (fn [idx elem]
-            (java->clj elem (conj path idx) keywordize? errs-atom))
-          x))
+    (reduce
+     (fn [[acc errs] [idx elem]]
+       (let [[v' v-errs] (java->clj elem (conj path idx) keywordize?)]
+         [(conj acc v') (into errs v-errs)]))
+     [[] []]
+     (map-indexed vector x))
 
     (instance? Integer x)
-    (long ^Integer x)
+    [(long ^Integer x) []]
 
     (or (instance? Double x) (instance? Float x))
     (let [d (double x)]
       (if (or (Double/isNaN d) (Double/isInfinite d))
-        (do
-          (swap! errs-atom conj
-                 (result/error :yaml/non-finite-float
-                               (str "Non-finite float value is not allowed: " d)
-                               path))
-          nil)
-        d))
+        [nil [(result/error :yaml/non-finite-float
+                            (str "Non-finite float value is not allowed: " d)
+                            path)]]
+        [d []]))
 
-    :else x))
+    :else [x []]))
 
 (defn- classify-yaml-exception
   [^Throwable e]
@@ -227,13 +256,18 @@
      :else
      (let [settings (load-settings max-bytes)]
        (try
-         (result/let-ok [_ (validate-event-stream settings s)]
-                        (let [raw (.loadFromString (Load. settings) ^String s)
-                              errs (atom [])
-                              value (java->clj raw [] keywordize? errs)]
-                          (if (seq @errs)
-                            (result/errors @errs)
-                            (result/ok value))))
+         (let [events (vec (.parseString (Parse. settings) ^String s))]
+           (result/let-ok [_ (validate-events events)]
+                          (let [composer (Composer. settings (events->parser events))
+                                ^Optional root-opt (.getSingleNode composer)]
+                            (if-not (.isPresent root-opt)
+                              (result/ok nil)
+                              (let [ctor (StandardConstructor. settings)
+                                    raw (.constructSingleDocument ctor (Optional/of ^Node (.get root-opt)))
+                                    [value val-errs] (java->clj raw [] keywordize?)]
+                                (if (seq val-errs)
+                                  (result/errors val-errs)
+                                  (result/ok value)))))))
          (catch MarkedYamlEngineException e
            (classify-yaml-exception e))
          (catch YamlEngineException e
@@ -249,49 +283,56 @@
     :else (str k)))
 
 (defn- clj->java-canonical
-  [x path errs-atom]
+  "Purely convert Clojure data into sorted Java collections for SnakeYAML dumping,
+  returning `[java-val errors]`."
+  [x path]
   (cond
-    (nil? x) nil
+    (nil? x) [nil []]
 
     (map? x)
     (let [entries (sort-by (comp key->str key) compare x)
-          ^LinkedHashMap m (LinkedHashMap. (count entries))]
-      (doseq [[k v] entries]
-        (let [ks (key->str k)
-              v' (clj->java-canonical v (conj path ks) errs-atom)]
-          (.put m ks v')))
-      m)
+          ^LinkedHashMap m (LinkedHashMap. (count entries))
+          errs (reduce
+                (fn [acc [k v]]
+                  (let [ks (key->str k)
+                        [v' v-errs] (clj->java-canonical v (conj path ks))]
+                    (.put m ks v')
+                    (into acc v-errs)))
+                []
+                entries)]
+      [m errs])
 
     (or (sequential? x) (set? x))
     (let [xs (if (set? x) (sort-by str compare x) x)
-          ^ArrayList l (ArrayList. (count xs))]
-      (doseq [[idx elem] (map-indexed vector xs)]
-        (.add l (clj->java-canonical elem (conj path idx) errs-atom)))
-      l)
+          ^ArrayList l (ArrayList. (count xs))
+          errs (reduce
+                (fn [acc [idx elem]]
+                  (let [[v' v-errs] (clj->java-canonical elem (conj path idx))]
+                    (.add l v')
+                    (into acc v-errs)))
+                []
+                (map-indexed vector xs))]
+      [l errs])
 
     (keyword? x)
-    (key->str x)
+    [(key->str x) []]
 
     (or (instance? Double x) (instance? Float x))
     (let [d (double x)]
       (if (or (Double/isNaN d) (Double/isInfinite d))
-        (do
-          (swap! errs-atom conj
-                 (result/error :yaml/non-finite-float
-                               (str "Non-finite float value cannot be emitted: " d)
-                               path))
-          nil)
-        d))
+        [nil [(result/error :yaml/non-finite-float
+                            (str "Non-finite float value cannot be emitted: " d)
+                            path)]]
+        [d []]))
 
-    :else x))
+    :else [x []]))
 
 (defn emit-string
   "Emit Clojure data as canonical sorted-key block YAML 1.2 Core Schema with a trailing newline."
   [data]
-  (let [errs (atom [])
-        canonical (clj->java-canonical data [] errs)]
-    (if (seq @errs)
-      (result/errors @errs)
+  (let [[canonical errs] (clj->java-canonical data [])]
+    (if (seq errs)
+      (result/errors errs)
       (try
         (let [dumper (Dump. (dump-settings))
               ^String raw (.dumpToString dumper canonical)

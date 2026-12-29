@@ -1,0 +1,88 @@
+schema_version: "1.0"
+catalog_id: "golden-builtin-targets"
+provenance_ref: "urn:provenance:catalog:builtin-targets-v1"
+traces_to:
+  - "policy-ref:wire-contract-v1"
+checks:
+  - rule_id: "sh.shellcheck.strict-bash"
+    modality: "deterministic"
+    tool: "shellcheck"
+    kind: "linter_rule"
+    determinism: "deterministic"
+    sandbox_safe: true
+    cost_class: "fast"
+    scope: "file"
+    autofix: "none"
+    fragment:
+      enable:
+        - "require-variable-braces"
+      disable:
+        - "SC2034"
+      dialect: "bash"
+      severity: "warning"
+      external_sources: true
+      source_path: "SCRIPTDIR"
+  - rule_id: "go.golangci.v2-standard"
+    modality: "deterministic"
+    tool: "golangci-lint"
+    kind: "linter_rule"
+    determinism: "deterministic"
+    sandbox_safe: true
+    cost_class: "medium"
+    scope: "package"
+    autofix: "none"
+    fragment:
+      default: "standard"
+      enable:
+        - "bodyclose"
+        - "errcheck"
+      disable:
+        - "exhaustruct"
+      settings:
+        errcheck:
+          check-type-assertions: true
+      exclusions:
+        presets:
+          - "comments"
+        rules:
+          - path: "_test\\.go"
+            linters:
+              - "errcheck"
+      formatters:
+        enable:
+          - "gofmt"
+        settings:
+          gofmt:
+            simplify: true
+  - rule_id: "rs.clippy.strict"
+    modality: "deterministic"
+    tool: "clippy"
+    kind: "linter_rule"
+    determinism: "deterministic"
+    sandbox_safe: true
+    cost_class: "medium"
+    scope: "package"
+    autofix: "none"
+    fragment:
+      lints:
+        unwrap_used: "deny"
+        pedantic:
+          level: "warn"
+          priority: -1
+      config:
+        msrv: "1.80.0"
+  - rule_id: "nix.statix.core"
+    modality: "deterministic"
+    tool: "statix"
+    kind: "linter_rule"
+    determinism: "deterministic"
+    sandbox_safe: true
+    cost_class: "fast"
+    scope: "file"
+    autofix: "safe"
+    fragment:
+      disabled:
+        - "repeated_keys"
+      ignore:
+        - ".direnv"
+        - "result"

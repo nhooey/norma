@@ -59,45 +59,48 @@
     :else (str k)))
 
 (defn- canonicalize
-  [x path errs-atom]
+  "Purely canonicalize Clojure data for sorted-key JSON emission, returning `[value errors]`."
+  [x path]
   (cond
-    (nil? x) nil
+    (nil? x) [nil []]
 
     (map? x)
     (reduce-kv
-     (fn [acc k v]
-       (let [ks (key->str k)]
-         (assoc acc ks (canonicalize v (conj path ks) errs-atom))))
-     (sorted-map)
+     (fn [[acc errs] k v]
+       (let [ks (key->str k)
+             [v' v-errs] (canonicalize v (conj path ks))]
+         [(assoc acc ks v') (into errs v-errs)]))
+     [(sorted-map) []]
      x)
 
     (sequential? x)
-    (vec (map-indexed
-          (fn [idx elem]
-            (canonicalize elem (conj path idx) errs-atom))
-          x))
+    (reduce
+     (fn [[acc errs] [idx elem]]
+       (let [[v' v-errs] (canonicalize elem (conj path idx))]
+         [(conj acc v') (into errs v-errs)]))
+     [[] []]
+     (map-indexed vector x))
 
     (set? x)
-    (vec (map-indexed
-          (fn [idx elem]
-            (canonicalize elem (conj path idx) errs-atom))
-          (sort-by str compare x)))
+    (reduce
+     (fn [[acc errs] [idx elem]]
+       (let [[v' v-errs] (canonicalize elem (conj path idx))]
+         [(conj acc v') (into errs v-errs)]))
+     [[] []]
+     (map-indexed vector (sort-by str compare x)))
 
     (keyword? x)
-    (key->str x)
+    [(key->str x) []]
 
     (or (instance? Double x) (instance? Float x))
     (let [d (double x)]
       (if (or (Double/isNaN d) (Double/isInfinite d))
-        (do
-          (swap! errs-atom conj
-                 (result/error :json/non-finite-float
-                               (str "Non-finite float value cannot be emitted as JSON: " d)
-                               path))
-          nil)
-        d))
+        [nil [(result/error :json/non-finite-float
+                            (str "Non-finite float value cannot be emitted as JSON: " d)
+                            path)]]
+        [d []]))
 
-    :else x))
+    :else [x []]))
 
 (defn emit-string
   "Emit Clojure data as canonical sorted-key JSON with a trailing newline.
@@ -107,10 +110,9 @@
   ([data]
    (emit-string data {}))
   ([data {:keys [pretty?] :or {pretty? true}}]
-   (let [errs (atom [])
-         canonical (canonicalize data [] errs)]
-     (if (seq @errs)
-       (result/errors @errs)
+   (let [[canonical errs] (canonicalize data [])]
+     (if (seq errs)
+       (result/errors errs)
        (try
          (result/ok (str (json/generate-string canonical {:pretty (boolean pretty?)}) "\n"))
          (catch Exception e

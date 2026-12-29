@@ -87,8 +87,9 @@
              "tool" "shellcheck"
              "fragment" {"enable" ["require-variable-braces"]
                          "disable" ["SC2034"]
-                         "options" {"shell" "bash"
-                                    "external-sources" true}}}}]
+                         "dialect" "bash"
+                         "severity" "warning"
+                         "external_sources" true}}}]
 
     "statix"
     [{:rule_id "nix/core-lints"
@@ -96,8 +97,7 @@
       :rule {"rule_id" "nix/core-lints"
              "tool" "statix"
              "fragment" {"disabled" ["repeated_keys"]
-                         "ignore" [".direnv" "result"]
-                         "options" {"nix_version" "2.4"}}}}]}
+                         "ignore" [".direnv" "result"]}}}]}
 
    "nix-check"
    {"golangci-lint"
@@ -105,8 +105,12 @@
       :mode "error"
       :rule {"rule_id" "go/core-linters"
              "tool" "golangci-lint"
-             "fragment" {"linters" ["errcheck" "govet" "staticcheck"]
-                         "settings" {"errcheck" {"check-type-assertions" true}}}}}]
+             "fragment" {"default" "standard"
+                         "enable" ["bodyclose" "errcheck" "govet" "staticcheck"]
+                         "disable" ["exhaustruct"]
+                         "settings" {"errcheck" {"check-type-assertions" true}}
+                         "exclusions" {"presets" ["comments" "std-error-handling"]}
+                         "formatters" {"enable" ["gofmt"]}}}}]
 
     "clippy"
     [{:rule_id "rs/core-lints"
@@ -115,7 +119,6 @@
              "tool" "clippy"
              "fragment" {"lints" {"unwrap_used" "deny"
                                   "pedantic" {"level" "warn" "priority" -1}}
-                         "flags" ["--all-targets"]
                          "config" {"cognitive-complexity-threshold" 20
                                    "msrv" "1.80.0"}}}}]}})
 

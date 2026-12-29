@@ -45,22 +45,13 @@
 
 (defn- extract-lints-map
   [fragment mode]
-  (let [from-lints (reduce-kv
-                    (fn [acc k v]
-                      (let [lname (if (keyword? k) (name k) (str k))
-                            [k' v'] (normalize-lint-entry lname v mode)]
-                        (assoc acc k' v')))
-                    {}
-                    (or (get fragment "lints") {}))
-        from-shorthand (reduce
-                        (fn [acc lvl]
-                          (reduce (fn [m lint-name]
-                                    (assoc m (str lint-name) lvl))
-                                  acc
-                                  (get fragment lvl [])))
-                        {}
-                        ["allow" "warn" "deny" "forbid"])]
-    (merge from-shorthand from-lints)))
+  (reduce-kv
+   (fn [acc k v]
+     (let [lname (if (keyword? k) (name k) (str k))
+           [k' v'] (normalize-lint-entry lname v mode)]
+       (assoc acc k' v')))
+   {}
+   (or (get fragment "lints") {})))
 
 (defn- lint-level
   [spec]
@@ -82,21 +73,19 @@
       (result/ok lints-data))))
 
 (defn- render-flags
-  [lints-data extra-flags]
+  [lints-data]
   (let [lint-flags (map (fn [[lint-name spec]]
                           (let [flag (get level->flag (lint-level spec) "-D")]
                             (str flag " clippy::" lint-name)))
-                        (sort-by key lints-data))
-        all-flags (concat (sort extra-flags) lint-flags)]
-    (if (seq all-flags)
-      (str (str/join "\n" all-flags) "\n")
+                        (sort-by key lints-data))]
+    (if (seq lint-flags)
+      (str (str/join "\n" lint-flags) "\n")
       "\n")))
 
 (def empty-state
   "Identity state for `clippy` composition."
   {:empty? true
    :lints (common/empty-tracked-map)
-   :flags (sorted-set)
    :cfg (common/empty-tracked-map)})
 
 (defn combine-states
@@ -108,7 +97,6 @@
     :else
     {:empty? false
      :lints (common/combine-tracked-maps (:lints s1) (:lints s2) ["lints" "clippy"] "clippy")
-     :flags (into (:flags s1) (:flags s2))
      :cfg (common/combine-tracked-maps (:cfg s1) (:cfg s2) [] "clippy")}))
 
 (defn rules->state
@@ -118,9 +106,7 @@
     (reduce
      (fn [acc {:keys [rule-id mode fragment]}]
        (let [lints-map (extract-lints-map fragment mode)
-             cfg-map (merge (or (get fragment "options") {})
-                            (or (get fragment "config") {}))
-             flags-set (into (sorted-set) (map str) (get fragment "flags" []))]
+             cfg-map (or (get fragment "config") {})]
          (combine-states
           acc
           {:empty? false
@@ -130,7 +116,6 @@
                                             ["lints" "clippy"]
                                             "clippy"
                                             true)
-           :flags flags-set
            :cfg (common/merge-tracked-map (common/empty-tracked-map)
                                           cfg-map
                                           rule-id
@@ -143,7 +128,7 @@
 (defn emit-state
   "Emit canonical `clippy-lints.toml`, `clippy.flags`, and `clippy.toml` from
   an intermediate `clippy` composer state."
-  [{:keys [empty? lints flags cfg]}]
+  [{:keys [empty? lints cfg]}]
   (if empty?
     (result/ok (sorted-map))
     (let [all-errs (into (vec (:errors lints)) (:errors cfg))]
@@ -156,7 +141,7 @@
                                  {"lints" {"clippy" {}}}))
           lints-toml (toml/emit-string lints-doc)
           cfg-toml (toml/emit-string (into (sorted-map) (:data cfg)))
-          flags-str (result/ok (render-flags valid-lints flags))]
+          flags-str (result/ok (render-flags valid-lints))]
          (result/ok (sorted-map
                      "clippy-lints.toml" lints-toml
                      "clippy.flags" flags-str

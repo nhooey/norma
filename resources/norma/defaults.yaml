@@ -561,7 +561,7 @@ targets:
     # Native config serialization format. Allowed: "yaml" | "toml" | "edn" | "json" | "rc".
     config_format: "yaml"
     # Emitted per-stage config filename. Allowed: non-empty filename string.
-    config_file: ".golangci.yml"
+    config_file: ".golangci.yaml"
     # Whether stage-divergent flags can thrash a shared compiler build cache. Allowed: true | false.
     shared_build_cache: false
     # Whether this target runs deterministically inside an offline Nix sandbox. Allowed: true | false.

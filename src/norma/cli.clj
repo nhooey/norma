@@ -604,44 +604,43 @@
 
        :else
        (try
-         (let [result-atom (atom nil)
-               dispatch-table
+         (let [dispatch-table
                [{:cmds ["resolve"]
                  :spec resolve-spec
-                 :fn (fn [m] (reset! result-atom (cmd-resolve m env)))}
+                 :fn (fn [m] (cmd-resolve m env))}
                 {:cmds ["explain"]
                  :spec common-resolve-spec
-                 :fn (fn [m] (reset! result-atom (cmd-explain m env)))}
+                 :fn (fn [m] (cmd-explain m env))}
                 {:cmds ["audit-wiring"]
                  :spec common-resolve-spec
-                 :fn (fn [m] (reset! result-atom (cmd-audit-wiring m env)))}
+                 :fn (fn [m] (cmd-audit-wiring m env))}
                 {:cmds ["check"]
                  :spec check-spec
-                 :fn (fn [m] (reset! result-atom (cmd-check m env)))}
+                 :fn (fn [m] (cmd-check m env))}
                 {:cmds ["verify"]
                  :spec check-spec
-                 :fn (fn [m] (reset! result-atom (cmd-verify m env)))}
+                 :fn (fn [m] (cmd-verify m env))}
                 {:cmds ["run"]
                  :spec run-spec
-                 :fn (fn [m] (reset! result-atom (cmd-run m ctx)))}
+                 :fn (fn [m] (cmd-run m ctx))}
                 {:cmds ["config" "show"]
                  :spec config-show-spec
-                 :fn (fn [m] (reset! result-atom (cmd-config-show m)))}
+                 :fn (fn [m] (cmd-config-show m))}
                 {:cmds ["schema" "export"]
                  :spec schema-export-spec
-                 :fn (fn [m] (reset! result-atom (cmd-schema-export m)))}
+                 :fn (fn [m] (cmd-schema-export m))}
                 {:cmds ["targets" "list"]
                  :spec targets-list-spec
-                 :fn (fn [m] (reset! result-atom (cmd-targets-list m)))}
+                 :fn (fn [m] (cmd-targets-list m))}
                 {:cmds []
                  :fn (fn [{:keys [args]}]
-                       (reset! result-atom
-                               (usage-err (str "unknown option or command: "
-                                               (str/join " " args)
-                                               "\n" (usage-text)))))}]]
-           (cli/dispatch dispatch-table args-vec {:error-fn (fn [{:keys [msg]}]
-                                                              (throw (ex-info msg {:type :cli/parse-error})))})
-           (or @result-atom
+                       (usage-err (str "unknown option or command: "
+                                       (str/join " " args)
+                                       "\n" (usage-text))))}]
+               dispatched (cli/dispatch dispatch-table args-vec
+                                        {:error-fn (fn [{:keys [msg]}]
+                                                     (throw (ex-info msg {:type :cli/parse-error})))})]
+           (or dispatched
                (usage-err (str "unknown option or command: " (str/join " " args-vec)))))
          (catch clojure.lang.ExceptionInfo e
            (usage-err (.getMessage e))))))))
