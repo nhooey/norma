@@ -16,11 +16,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797675561,
-        "narHash": "sha256-EH+IejWrugfSS2nj9TVboIAKHtnqlWhMp9UpNz/6OBQ=",
+        "lastModified": 1798532692,
+        "narHash": "sha256-4flHONfcBcF4b5V300a6t8CfPECIjpCAyP453mqHQtM=",
         "owner": "nhooey",
         "repo": "agent-skills-nix",
-        "rev": "17e99cb21c7e50468bf11c2bfb02fd56fcbf5bd0",
+        "rev": "7bbf67216577ad1b1bff06c037c6d442c54d3e72",
         "type": "github"
       },
       "original": {
@@ -88,11 +88,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798371685,
-        "narHash": "sha256-0TRJVVP+ozSkFX0kbh1i+6uF8uSDdMNt3UPpE/NfBnk=",
+        "lastModified": 1798560047,
+        "narHash": "sha256-7BWdGm029VsYyqlJsf8yg7Sg8nGKsTV5k7iy9JaqqWI=",
         "owner": "nhooey",
         "repo": "declarative-plans",
-        "rev": "5f0b1848a35698c340ae299f5fe508fc25cb5f14",
+        "rev": "3eb77ba50eae884f5f477c3e8eaa1e3bff1e4b93",
         "type": "github"
       },
       "original": {
@@ -187,11 +187,11 @@
         "unicode-cldr": "unicode-cldr"
       },
       "locked": {
-        "lastModified": 1798454530,
-        "narHash": "sha256-4Irns5YqxQGfojdusQzeuHwjV8qUhXixCjC2XB5tPUo=",
+        "lastModified": 1798560043,
+        "narHash": "sha256-V8yV4k/HyfV5utVxiMC+1KZXYKn+XYMKE0I1GRiJAk8=",
         "owner": "nhooey",
         "repo": "document-skills",
-        "rev": "37412fcf1b4f8c32e3a2b71f3f281272ef2527ac",
+        "rev": "25a4f316fd14480f36eebfeaf4c61f8a43eb544b",
         "type": "github"
       },
       "original": {
