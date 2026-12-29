@@ -1,0 +1,17 @@
+schema_version: "1.0"
+targets:
+  harnesses:
+    - claude-code
+  forge: local-nix
+  git_runner: lefthook
+rules:
+  shell.no-force-push:
+    mode: error
+    stages:
+      - pre-tool
+  py.lint:
+    mode: error
+    stages:
+      - pre-commit
+      - post-edit
+    autofix: safe

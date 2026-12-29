@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "command": "norma run --stage pre-tool --harness claude-code"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "command": "norma run --stage post-edit --harness claude-code"
+      }
+    ]
+  }
+}

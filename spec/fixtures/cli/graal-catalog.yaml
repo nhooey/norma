@@ -1,0 +1,17 @@
+schema_version: "1.0"
+catalog_id: graal-trace
+checks:
+  - rule_id: py.lint
+    modality: deterministic
+    kind: linter_rule
+    determinism: deterministic
+    cost_class: fast
+    scope: file
+    tool: ruff
+    fragment:
+      select:
+        - E501
+    default_placement:
+      stages:
+        - pre-commit
+      mode: error

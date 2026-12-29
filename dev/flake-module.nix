@@ -21,6 +21,20 @@
       toolchain = import ../nix/toolchain.nix { inherit pkgs; };
       inherit (toolchain) pinnedJdk pinnedClojure;
       cljPkgs = pkgs.extend inputs.clj-nix.overlays.default;
+      supportsGraal = !(pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isx86_64);
+
+      mkConformanceCheck =
+        name: targetPkg:
+        pkgs.runCommand "norma-conformance-${name}" {
+          referenceBin = "${config.packages.norma-jvm}/bin/norma";
+          targetBin = "${targetPkg}/bin/norma";
+          cliFixtures = ../spec/fixtures/cli;
+          NORMA_HARNESS_SPECS_DIR = inputs.agent-harness-specs.packages.${system}.registry;
+          nativeBuildInputs = [
+            pkgs.diffutils
+            pkgs.shfmt
+          ];
+        } (builtins.readFile ../tools/check-conformance-cli);
 
       depsCache = cljPkgs.mk-deps-cache {
         clojure = pinnedClojure;
@@ -137,6 +151,12 @@
             pkgs.shfmt
           ];
         } (builtins.readFile ../tools/check-tests);
+
+        conformance-jvm = mkConformanceCheck "jvm" config.packages.norma-jvm;
+        conformance-leyden = mkConformanceCheck "leyden" config.packages.norma-leyden;
+      }
+      // lib.optionalAttrs supportsGraal {
+        conformance-graal = mkConformanceCheck "graal" config.packages.norma-graal;
       };
 
       devshells.default = {
