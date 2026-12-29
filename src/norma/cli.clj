@@ -670,16 +670,21 @@
           nil)))))
 
 (defn -main
-  "Thin CLI entrypoint: invokes `run-cli`, writes stdout/stderr, and exits with `:exit`."
+  "Thin CLI entrypoint: invokes `run-cli`, writes stdout/stderr, shuts down agent
+  threads so subprocess-backed runs exit immediately, and exits with `:exit`."
   [& args]
-  (let [stdin-str (read-stdin-if-harness-mode args)
-        {:keys [exit stdout stderr]} (run-cli args {:stdin stdin-str})]
-    (when-not (str/blank? stdout)
-      (print stdout)
-      (flush))
-    (when-not (str/blank? stderr)
-      (binding [*out* *err*]
-        (print stderr)
-        (flush)))
-    (when-not (zero? (int exit))
-      (System/exit (int exit)))))
+  (let [code (try
+               (let [stdin-str (read-stdin-if-harness-mode args)
+                     {:keys [exit stdout stderr]} (run-cli args {:stdin stdin-str})]
+                 (when-not (str/blank? stdout)
+                   (print stdout)
+                   (flush))
+                 (when-not (str/blank? stderr)
+                   (binding [*out* *err*]
+                     (print stderr)
+                     (flush)))
+                 (int exit))
+               (finally
+                 (shutdown-agents)))]
+    (when-not (zero? code)
+      (System/exit code))))

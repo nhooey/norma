@@ -123,7 +123,13 @@ compare_repo_cmd "audit-wiring" 0 audit-wiring --policy norma.yaml --catalog che
 compare_repo_cmd "verify" 0 verify --policy norma.yaml --catalog checks.yaml --dir .norma --format json
 
 echo "Checking run --stage pre-tool conformance..."
+run_allow_start=$SECONDS
 compare_repo_cmd "run-allow" 0 run --stage pre-tool --command "git status" --format json
+run_allow_elapsed=$((SECONDS - run_allow_start))
+if [[ "${run_allow_elapsed}" -ge 30 ]]; then
+  echo "FAIL [run-allow]: took ${run_allow_elapsed}s (>= 30s); agent threads were not shut down before exit 0" >&2
+  exit 1
+fi
 compare_repo_cmd "run-deny-evasion" 1 run --stage pre-tool --command "bash -c 'git push --force'" --format json
 compare_repo_cmd "run-sarif" 1 run --stage pre-tool --command "git push --force" --format sarif
 compare_repo_cmd "run-canonical-v1" 2 run --stage pre-tool --command "git push --force" --harness-protocol canonical-v1
