@@ -108,11 +108,20 @@
           enable = true;
           root = ../.;
           noAutoInstall = config.norma.lefthook.no_auto_install;
-          preCommit.extraJobs = config.norma.lefthook.preCommitJobs;
+          preCommit = {
+            treefmt.run = "if command -v treefmt >/dev/null 2>&1; then treefmt --fail-on-change {staged_files}; else nix fmt -- --fail-on-change {staged_files}; fi";
+            extraJobs = config.norma.lefthook.preCommitJobs;
+          };
           prePush = {
-            clojure.enable = true;
+            clojure = {
+              enable = true;
+              run = "if command -v clj-kondo >/dev/null 2>&1; then clj-kondo --lint {push_files}; else nix develop -c clj-kondo --lint {push_files}; fi";
+            };
             nix.enable = true;
-            plans.enable = true;
+            plans = {
+              enable = true;
+              run = "if command -v plans >/dev/null 2>&1; then plans check; else nix develop -c plans check; fi";
+            };
           };
         };
 

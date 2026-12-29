@@ -6,10 +6,10 @@ no_auto_install: true
 pre-commit:
   jobs:
     - name: treefmt
-      run: treefmt --fail-on-change {staged_files}
+      run: if command -v treefmt >/dev/null 2>&1; then treefmt --fail-on-change {staged_files}; else nix fmt -- --fail-on-change {staged_files}; fi
       stage_fixed: false
     - name: norma-pre-commit
-      run: norma run --stage pre-commit --dir .norma --files {staged_files}
+      run: if command -v norma >/dev/null 2>&1; then norma run --stage pre-commit --dir .norma --files {staged_files}; else nix develop -c sh -c 'if command -v norma >/dev/null 2>&1; then exec norma "$@"; else exec nix run .#norma -- "$@"; fi' _ run --stage pre-commit --dir .norma --files {staged_files}; fi
       stage_fixed: false
 pre-push:
   jobs:
@@ -19,7 +19,7 @@ pre-push:
         - "**/*.cljc"
         - "**/*.edn"
       name: clojure
-      run: clj-kondo --lint {push_files}
+      run: if command -v clj-kondo >/dev/null 2>&1; then clj-kondo --lint {push_files}; else nix develop -c clj-kondo --lint {push_files}; fi
     - glob:
         - "**/*.nix"
         - "**/flake.lock"
@@ -28,5 +28,5 @@ pre-push:
     - glob:
         - plans/**
       name: plans
-      run: plans check
+      run: if command -v plans >/dev/null 2>&1; then plans check; else nix develop -c plans check; fi
   parallel: true

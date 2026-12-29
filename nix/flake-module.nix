@@ -38,10 +38,14 @@
         normaHarnessSpecs = if cfg.harnessSpecs != null then "${cfg.harnessSpecs}" else "";
       };
 
+      mkNormaHookRun =
+        stage: filesPlaceholder:
+        "if command -v norma >/dev/null 2>&1; then norma run --stage ${stage} --dir ${cfg.outDir} --files ${filesPlaceholder}; else nix develop -c sh -c 'if command -v norma >/dev/null 2>&1; then exec norma \"$@\"; else exec nix run .#norma -- \"$@\"; fi' _ run --stage ${stage} --dir ${cfg.outDir} --files ${filesPlaceholder}; fi";
+
       preCommitJobs = [
         {
           name = "norma-pre-commit";
-          run = "norma run --stage pre-commit --dir ${cfg.outDir} --files {staged_files}";
+          run = mkNormaHookRun "pre-commit" "{staged_files}";
           stage_fixed = false;
         }
       ];
@@ -49,7 +53,7 @@
       prePushJobs = [
         {
           name = "norma-pre-push";
-          run = "norma run --stage pre-push --dir ${cfg.outDir} --files {push_files}";
+          run = mkNormaHookRun "pre-push" "{push_files}";
           stage_fixed = false;
         }
       ];
