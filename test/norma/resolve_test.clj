@@ -433,6 +433,51 @@
     (is (result/err? fj-res))
     (is (= :resolve/capability-gap (:code (first (:errors fj-res)))))))
 
+(deftest blocking-vs-advisory-enforcement-accounting-test
+  (let [reg @pinned-registry-delay
+        warn-rule (det-rule "sec/warn-only" "statix" ["nix-check"]
+                            {"tags" ["security"]
+                             "default_placement" {"stages" ["nix-check"] "mode" "warn"}})
+        advisory-rule (det-rule "style/advisory-only" "ruff" ["pre-commit"]
+                                {"default_placement" {"stages" ["pre-commit"] "mode" "advisory"}})
+        error-rule (det-rule "sec/blocking" "statix" ["nix-check"]
+                             {"tags" ["security"]
+                              "default_placement" {"stages" ["nix-check"] "mode" "error"}})
+        res (resolve/resolve {:checks [warn-rule advisory-rule error-rule]
+                              :policy {"schema_version" "1.0"
+                                       "targets" {"forge" "local-nix"
+                                                  "git_runner" "lefthook"}}
+                              :registry reg
+                              :observed-wiring {"local-nix" {"nix-check" "verified"}
+                                                "lefthook" {"pre-commit" "verified"}}})]
+    (is (result/ok? res) (str "Errors: " (:errors res)))
+    (let [plan (:check-plan (:value res))
+          ee (:effective-enforcement (:value res))
+          warn-summary (get-in ee ["rule_summary" "sec/warn-only"])
+          adv-summary (get-in ee ["rule_summary" "style/advisory-only"])
+          err-summary (get-in ee ["rule_summary" "sec/blocking"])]
+      (is (result/ok? (schema/validate "check-plan" plan)))
+      (is (result/ok? (schema/validate "effective-enforcement" ee)))
+      (testing "check-plan preserves per-rule rule_modes"
+        (is (= {"sec/blocking" "error" "sec/warn-only" "warn"}
+               (get-in plan ["stages" "nix-check" "tools" "statix" "rule_modes"])))
+        (is (= {"style/advisory-only" "advisory"}
+               (get-in plan ["stages" "pre-commit" "tools" "ruff" "rule_modes"]))))
+      (testing "warn and advisory placements are excluded from enforced_buckets and non-bypassable anchors"
+        (is (= [] (get warn-summary "enforced_buckets")))
+        (is (= ["nix_check"] (get warn-summary "advisory_buckets")))
+        (is (false? (get warn-summary "has_non_bypassable_anchor")))
+        (is (= "missing" (get warn-summary "wiring_status")))
+        (is (= [] (get adv-summary "enforced_buckets")))
+        (is (= ["local_vcs"] (get adv-summary "advisory_buckets")))
+        (is (false? (get adv-summary "has_non_bypassable_anchor"))))
+      (testing "blocking error placements populate enforced_buckets and anchor status"
+        (is (= ["nix_check"] (get err-summary "enforced_buckets")))
+        (is (= [] (get err-summary "advisory_buckets")))
+        (is (true? (get err-summary "has_non_bypassable_anchor")))
+        (is (= "verified" (get err-summary "wiring_status")))
+        (is (= "fail_closed" (get err-summary "fail_policy")))))))
+
 ;; ---------------------------------------------------------------------------
 ;; 5. Property-based tests (clojure.test.check)
 ;; ---------------------------------------------------------------------------

@@ -179,71 +179,73 @@
             (is (= 1 (:exit fail-res)))))))))
 
 ;; ---------------------------------------------------------------------------
-;; 4. `command-guard` via real Nix-pinned `shfmt --to-json` evasion tests
+;; 4. Declarative `command-guard` + SARIF & harness protocol envelopes
 ;; ---------------------------------------------------------------------------
 
-(deftest command-guard-shfmt-evasion-and-harness-protocols-test
+(deftest stage-run-formats-and-harness-protocols-test
   (with-temp-dir
     (fn [repo]
       (write-repo-fixtures! repo {:lefthook? true})
       (is (= 0 (:exit (cli/run-cli ["resolve" "--repo" repo "--policy" "norma.yaml" "--catalog" "checks.yaml"]))))
+      (is (fs/regular-file? (fs/path repo ".norma" "stages" "pre-tool" "command-guard.yaml")))
 
-      (testing "allowed command passes with exit 0"
+      (testing "command-guard is declarative-only and skipped cleanly by norma run"
         (let [res (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool"
-                                "--command" "git status" "--format" "json"])]
+                                "--command" "git status" "--format" "json"])
+              sr (:value (json/parse-string (:stdout res)))]
           (is (= 0 (:exit res)) (:stderr res))
-          (is (= "pass" (get (:value (json/parse-string (:stdout res))) "status")))))
+          (is (= "pass" (get sr "status")))
+          (is (= 1 (get-in sr ["summary" "skipped"])))))
 
-      (testing "direct and evasive compound-shell commands are blocked via shfmt --to-json"
-        (doseq [evasion ["git push --force origin main"
-                         "echo ok && git push -f origin main"
-                         "(git push --force)"
-                         "echo $(git push --force)"
-                         "bash -c 'git push --force origin main'"
-                         "eval \"git push -f\""
-                         "env FOO=1 git push --force"
-                         "g'i't push --force"]]
-          (let [res (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool"
-                                  "--command" evasion "--format" "json"])]
-            (is (= 1 (:exit res)) (str "Expected deny for evasion: " evasion " stdout=" (:stdout res) " stderr=" (:stderr res)))
-            (is (= "fail" (get (:value (json/parse-string (:stdout res))) "status"))))))
+      (let [fail-exec (fn [argv _opts]
+                        (if (= "ruff" (first argv))
+                          (result/ok {:exit 1
+                                      :out "[{\"code\":\"E501\",\"message\":\"Line too long\",\"filename\":\"bad.py\",\"location\":{\"row\":1,\"column\":1}}]\n"
+                                      :err ""})
+                          (result/ok {:exit 0 :out "" :err ""})))]
+        (sio/write-file-atomic! (fs/path repo "bad.py") "x = 1\n")
 
-      (testing "SARIF 2.1.0 and markdown-comment formats work on stage run"
-        (let [sarif-out (str (fs/path repo "report.sarif"))
-              s-res (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool"
-                                  "--command" "git push --force"
-                                  "--format" "sarif" "--out" sarif-out])
-              m-res (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool"
-                                  "--command" "git push --force"
-                                  "--format" "markdown-comment"])]
-          (is (= 1 (:exit s-res)))
-          (is (fs/regular-file? (fs/path sarif-out)))
-          (let [sarif (:value (json/parse-string (:value (sio/read-utf8-file sarif-out))))]
-            (is (= "2.1.0" (get sarif "version")))
-            (is (= 1 (count (get-in sarif ["runs" 0 "results"])))))
-          (is (= 1 (:exit m-res)))
-          (is (str/includes? (:stdout m-res) "FAIL"))))
+        (testing "SARIF 2.1.0 and markdown-comment formats work on stage run"
+          (let [sarif-out (str (fs/path repo "report.sarif"))
+                s-res (cli/run-cli ["run" "--repo" repo "--stage" "pre-commit"
+                                    "--files" "bad.py"
+                                    "--format" "sarif" "--out" sarif-out]
+                                   {:exec-fn fail-exec})
+                m-res (cli/run-cli ["run" "--repo" repo "--stage" "pre-commit"
+                                    "--files" "bad.py"
+                                    "--format" "markdown-comment"]
+                                   {:exec-fn fail-exec})]
+            (is (= 1 (:exit s-res)))
+            (is (fs/regular-file? (fs/path sarif-out)))
+            (let [sarif (:value (json/parse-string (:value (sio/read-utf8-file sarif-out))))]
+              (is (= "2.1.0" (get sarif "version")))
+              (is (= 1 (count (get-in sarif ["runs" 0 "results"])))))
+            (is (= 1 (:exit m-res)))
+            (is (str/includes? (:stdout m-res) "FAIL"))))
 
-      (testing "--harness-protocol canonical-v1 reads stdin JSON and returns exit 2 on deny"
-        (let [res (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool"
-                                "--harness-protocol" "canonical-v1"]
-                               {:stdin "{\"stage\":\"pre-tool\",\"command\":\"git push --force\"}"})
-              env (:value (json/parse-string (:stdout res)))]
-          (is (= 2 (:exit res)))
-          (is (= "canonical-v1" (get env "protocol")))
-          (is (= "deny" (get env "decision")))))
+        (testing "--harness-protocol canonical-v1 returns exit 2 on deny"
+          (let [res (cli/run-cli ["run" "--repo" repo "--stage" "pre-commit"
+                                  "--files" "bad.py"
+                                  "--harness-protocol" "canonical-v1"]
+                                 {:exec-fn fail-exec})
+                env (:value (json/parse-string (:stdout res)))]
+            (is (= 2 (:exit res)))
+            (is (= "canonical-v1" (get env "protocol")))
+            (is (= "deny" (get env "decision")))))
 
-      (testing "native harness envelopes respect antigravity-cli exit-0 deny vs claude-code exit-2 deny"
-        (let [ag (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool" "--harness" "antigravity-cli"]
-                              {:stdin "{\"tool_input\":{\"command\":\"git push -f\"}}"})
-              ag-env (:value (json/parse-string (:stdout ag)))
-              cc (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool" "--harness" "claude-code"]
-                              {:stdin "{\"tool_input\":{\"command\":\"git push -f\"}}"})
-              cc-env (:value (json/parse-string (:stdout cc)))]
-          (is (= 0 (:exit ag)))
-          (is (= "deny" (get ag-env "decision")))
-          (is (= 2 (:exit cc)))
-          (is (= "block" (get cc-env "decision"))))))))
+        (testing "native harness envelopes respect antigravity-cli exit-0 deny vs claude-code exit-2 deny"
+          (let [ag (cli/run-cli ["run" "--repo" repo "--stage" "pre-commit"
+                                 "--files" "bad.py" "--harness" "antigravity-cli"]
+                                {:exec-fn fail-exec})
+                ag-env (:value (json/parse-string (:stdout ag)))
+                cc (cli/run-cli ["run" "--repo" repo "--stage" "pre-commit"
+                                 "--files" "bad.py" "--harness" "claude-code"]
+                                {:exec-fn fail-exec})
+                cc-env (:value (json/parse-string (:stdout cc)))]
+            (is (= 0 (:exit ag)))
+            (is (= "deny" (get ag-env "decision")))
+            (is (= 2 (:exit cc)))
+            (is (= "block" (get cc-env "decision")))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; 5. Concurrent `post-edit` per-file `FileChannel/lock` + unified autofix diff

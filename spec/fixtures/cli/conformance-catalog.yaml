@@ -24,16 +24,16 @@ checks:
       stages:
         - pre-tool
       mode: error
-  - rule_id: py.lint
+  - rule_id: md.heading-style
     modality: deterministic
     kind: linter_rule
     determinism: deterministic
     cost_class: fast
     scope: file
-    tool: ruff
+    tool: rumdl
     fragment:
-      select:
-        - E501
+      enable:
+        - MD001
     default_placement:
       stages:
         - pre-commit

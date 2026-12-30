@@ -20,6 +20,8 @@ setup_repo() {
   cp "${fixtures_dir}/conformance-catalog.yaml" "${dir}/checks.yaml"
   cp "${fixtures_dir}/lefthook.yml" "${dir}/lefthook.yml"
   cp "${fixtures_dir}/conformance-claude-settings.json" "${dir}/.claude/settings.json"
+  printf '# Clean heading\n\n## Subheading\n' > "${dir}/clean.md"
+  printf '# Heading\n\n### Skipped level\n' > "${dir}/bad.md"
   chmod u+w "${dir}/norma.yaml" "${dir}/checks.yaml" "${dir}/lefthook.yml" "${dir}/.claude/settings.json"
 }
 
@@ -122,19 +124,19 @@ compare_repo_cmd "explain-json" 0 explain --policy norma.yaml --catalog checks.y
 compare_repo_cmd "audit-wiring" 0 audit-wiring --policy norma.yaml --catalog checks.yaml --format json
 compare_repo_cmd "verify" 0 verify --policy norma.yaml --catalog checks.yaml --dir .norma --format json
 
-echo "Checking run --stage pre-tool conformance..."
+echo "Checking run --stage pre-commit conformance..."
 run_allow_start=$SECONDS
-compare_repo_cmd "run-allow" 0 run --stage pre-tool --command "git status" --format json
+compare_repo_cmd "run-pass" 0 run --stage pre-commit --files clean.md --format json
 run_allow_elapsed=$((SECONDS - run_allow_start))
 if [[ "${run_allow_elapsed}" -ge 30 ]]; then
-  echo "FAIL [run-allow]: took ${run_allow_elapsed}s (>= 30s); agent threads were not shut down before exit 0" >&2
+  echo "FAIL [run-pass]: took ${run_allow_elapsed}s (>= 30s); agent threads were not shut down before exit 0" >&2
   exit 1
 fi
-compare_repo_cmd "run-deny-evasion" 1 run --stage pre-tool --command "bash -c 'git push --force'" --format json
-compare_repo_cmd "run-sarif" 1 run --stage pre-tool --command "git push --force" --format sarif
-compare_repo_cmd "run-canonical-v1" 2 run --stage pre-tool --command "git push --force" --harness-protocol canonical-v1
-compare_repo_cmd "run-antigravity" 0 run --stage pre-tool --command "git push --force" --harness antigravity-cli
-compare_repo_cmd "run-claude-code" 2 run --stage pre-tool --command "git push --force" --harness claude-code
+compare_repo_cmd "run-fail" 1 run --stage pre-commit --files bad.md --format json
+compare_repo_cmd "run-sarif" 1 run --stage pre-commit --files bad.md --format sarif
+compare_repo_cmd "run-canonical-v1" 2 run --stage pre-commit --files bad.md --harness-protocol canonical-v1
+compare_repo_cmd "run-antigravity" 0 run --stage pre-commit --files bad.md --harness antigravity-cli
+compare_repo_cmd "run-claude-code" 2 run --stage pre-commit --files bad.md --harness claude-code
 
 echo "CLI runtime conformance passed cleanly."
 if [[ -n "${out:-}" ]]; then

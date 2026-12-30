@@ -143,6 +143,14 @@
    ["supports_root_projection" :boolean]
    ["default_stages" [:vector {:min 1} alias-key]]])
 
+(def ^:private external-enforcer-schema
+  [:map {:closed true}
+   ["target_kind" [:enum "harness" "git_runner" "forge"]]
+   ["stages" [:vector {:min 1} alias-key]]
+   ["match_commands" [:vector {:min 1} non-empty-string]]
+   ["tools" {:optional true} [:vector alias-key]]
+   ["rules" {:optional true} [:vector non-empty-string]]])
+
 (def config-schema
   "Closed Malli schema for `norma` configuration matching `resources/norma/defaults.yaml` 1:1."
   [:map {:closed true}
@@ -153,7 +161,8 @@
    ["fallback_ladders" fallback-ladders-schema]
    ["compatibility" compatibility-schema]
    ["stages" [:map-of {:min 1} alias-key stage-schema]]
-   ["targets" [:map-of {:min 0} alias-key target-schema]]])
+   ["targets" [:map-of {:min 0} alias-key target-schema]]
+   ["external_enforcers" [:map-of {:min 0} alias-key external-enforcer-schema]]])
 
 (def ^:private compiled-config-schema
   (m/schema config-schema))

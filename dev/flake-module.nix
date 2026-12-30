@@ -33,7 +33,7 @@
           NORMA_HARNESS_SPECS_DIR = inputs.agent-harness-specs.packages.${system}.registry;
           nativeBuildInputs = [
             pkgs.diffutils
-            pkgs.shfmt
+            pkgs.rumdl
           ];
         } (builtins.readFile ../tools/check-conformance-cli);
 
@@ -174,7 +174,6 @@
             pkgs.ruff
             pkgs.rumdl
             pkgs.shellcheck
-            pkgs.shfmt
             pkgs.statix
           ];
         } (builtins.readFile ../tools/check-target-configs);
@@ -186,7 +185,6 @@
           nativeBuildInputs = [
             pinnedClojure
             pinnedJdk
-            pkgs.shfmt
           ];
         } (builtins.readFile ../tools/check-tests);
 
@@ -236,7 +234,6 @@
           pkgs.git
           pkgs.jq
           pkgs.rumdl
-          pkgs.shfmt
         ];
 
         commands = [

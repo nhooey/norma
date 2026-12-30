@@ -364,6 +364,14 @@
    ["supports_root_projection" {:optional true} :boolean]
    ["default_stages" [:vector {:min 1} [:ref :norma.defs/alias_key]]]])
 
+(def ^:private external-enforcer-schema
+  [:map {:closed true}
+   ["target_kind" [:enum "harness" "git_runner" "forge"]]
+   ["stages" [:vector {:min 1} [:ref :norma.defs/alias_key]]]
+   ["match_commands" [:vector {:min 1} [:ref :norma.defs/non_empty_string]]]
+   ["tools" {:optional true} [:vector [:ref :norma.defs/alias_key]]]
+   ["rules" {:optional true} [:vector [:ref :norma.defs/rule_id]]]])
+
 (def norma-policy-schema
   "Closed Malli schema for `norma.yaml` policy documents."
   [:map {:closed true}
@@ -388,7 +396,8 @@
      ["shared_build_cache_policy" {:optional true} [:enum "warn" "error" "collapse"]]]]
    ["stages" {:optional true} [:map-of [:ref :norma.defs/alias_key] policy-stage-override-schema]]
    ["rules" {:optional true} [:map-of [:ref :norma.defs/rule_id] policy-rule-override-schema]]
-   ["exceptions" {:optional true} [:vector policy-exception-schema]]])
+   ["exceptions" {:optional true} [:vector policy-exception-schema]]
+   ["external_enforcers" {:optional true} [:map-of [:ref :norma.defs/alias_key] external-enforcer-schema]]])
 
 ;; ---------------------------------------------------------------------------
 ;; 3. capability-snapshot
@@ -419,6 +428,7 @@
    ["config_file" [:ref :norma.defs/non_empty_string]]
    ["config_format" [:ref :norma.defs/config_format]]
    ["rules" [:vector [:ref :norma.defs/rule_id]]]
+   ["rule_modes" {:optional true} [:map-of [:ref :norma.defs/rule_id] [:ref :norma.defs/enforcement_mode]]]
    ["autofix" [:ref :norma.defs/autofix]]
    ["shared_build_cache" :boolean]])
 
@@ -475,6 +485,7 @@
    ["stage" [:ref :norma.defs/alias_key]]
    ["tool" [:ref :norma.defs/alias_key]]
    ["mode" [:ref :norma.defs/enforcement_mode]]
+   ["kind" {:optional true} [:enum "fail" "review"]]
    ["wiring_status" [:ref :norma.defs/wiring_status]]
    ["fail_policy" [:ref :norma.defs/fail_policy]]
    ["enforcement_strength" [:ref :norma.defs/enforcement_strength]]
@@ -493,6 +504,7 @@
   [:map {:closed true}
    ["highest_strength" [:ref :norma.defs/enforcement_strength]]
    ["enforced_buckets" [:vector [:ref :norma.defs/enforcement_bucket]]]
+   ["advisory_buckets" [:vector [:ref :norma.defs/enforcement_bucket]]]
    ["wiring_status" [:ref :norma.defs/wiring_status]]
    ["fail_policy" [:ref :norma.defs/fail_policy]]
    ["has_non_bypassable_anchor" :boolean]
@@ -530,6 +542,7 @@
    ["rule_id" [:ref :norma.defs/rule_id]]
    ["tool" [:ref :norma.defs/alias_key]]
    ["severity" [:ref :norma.defs/finding_severity]]
+   ["kind" {:optional true} [:enum "fail" "review"]]
    ["message" [:ref :norma.defs/non_empty_string]]
    ["enforcement_strength" [:ref :norma.defs/enforcement_strength]]
    ["path" {:optional true} [:ref :norma.defs/non_empty_string]]
@@ -632,7 +645,9 @@
       ["shared_build_cache" :boolean]
       ["sandbox_safe" :boolean]
       ["supports_root_projection" :boolean]
-      ["default_stages" [:vector {:min 1} [:ref :norma.defs/alias_key]]]]]]])
+      ["default_stages" [:vector {:min 1} [:ref :norma.defs/alias_key]]]]]]
+   ["external_enforcers"
+    [:map-of {:min 0} [:ref :norma.defs/alias_key] external-enforcer-schema]]])
 
 ;; ---------------------------------------------------------------------------
 ;; 8. defs container schema (for exporting defs.schema.json)

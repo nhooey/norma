@@ -5,6 +5,7 @@ bypass_surfaces:
 capability_gaps: []
 rule_summary:
   markdown.rumdl:
+    advisory_buckets: []
     bypass_surfaces:
     - core_hooks_path_override
     - git_no_verify
@@ -18,6 +19,7 @@ rule_summary:
     highest_strength: deterministic
     wiring_status: verified
   shell.no-eval:
+    advisory_buckets: []
     bypass_surfaces:
     - core_hooks_path_override
     - git_no_verify
@@ -43,6 +45,7 @@ targets:
       capability_gaps: []
       enforcement_strength: deterministic
       fail_policy: fail_closed
+      kind: fail
       mode: error
       rule_id: shell.no-eval
       stage: pre-commit
@@ -55,6 +58,7 @@ targets:
       capability_gaps: []
       enforcement_strength: deterministic
       fail_policy: fail_closed
+      kind: fail
       mode: error
       rule_id: markdown.rumdl
       stage: pre-commit
@@ -71,6 +75,7 @@ targets:
       capability_gaps: []
       enforcement_strength: deterministic
       fail_policy: fail_closed
+      kind: fail
       mode: error
       rule_id: shell.no-eval
       stage: nix-check
@@ -80,6 +85,7 @@ targets:
       capability_gaps: []
       enforcement_strength: deterministic
       fail_policy: fail_closed
+      kind: fail
       mode: error
       rule_id: markdown.rumdl
       stage: nix-check
