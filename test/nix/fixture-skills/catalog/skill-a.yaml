@@ -1,0 +1,27 @@
+schema_version: "1.0"
+catalog_id: skill-a
+checks:
+  - rule_id: skill-a.markdown
+    modality: deterministic
+    kind: linter_rule
+    determinism: deterministic
+    sandbox_safe: true
+    cost_class: fast
+    scope: file
+    supports_scopes:
+      - file
+      - repo
+    tool: rumdl
+    fragment:
+      enable:
+        - MD001
+        - MD009
+      disable:
+        - MD013
+      config:
+        exclude:
+          - ".norma/**"
+    default_placement:
+      stages:
+        - nix-check
+      mode: error

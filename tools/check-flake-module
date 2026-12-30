@@ -1,8 +1,8 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # shellcheck disable=SC2154
-set -euo pipefail
+set -eu
 
-# Verify all derivations and pure-Nix outputs produced by eval-module.nix.
+# Verify tracked-mode derivations and pure-Nix outputs produced by eval-module.nix.
 test -f "${driftCheck}"
 test -f "${wiringCheck}"
 test -f "${nixCheck}"
@@ -11,5 +11,41 @@ test -f "${effectiveEnforcement}/effective-enforcement.yaml"
 
 grep -q 'wiring_status: verified' "${effectiveEnforcement}/effective-enforcement.yaml"
 grep -q 'enforcement_strength: deterministic' "${effectiveEnforcement}/effective-enforcement.yaml"
+
+# Verify plural checkFragmentsBySkill + skillsManifest filtering in ephemeral mode.
+test -f "${pluralNixCheck}"
+test -f "${pluralEffectiveEnforcement}/effective-enforcement.yaml"
+grep -q 'skill-a.markdown' "${pluralEffectiveEnforcement}/effective-enforcement.yaml"
+grep -q 'skill-c.no-eval' "${pluralEffectiveEnforcement}/effective-enforcement.yaml"
+if grep -q 'skill-b.excluded' "${pluralEffectiveEnforcement}/effective-enforcement.yaml"; then
+  echo "ERROR: skill-b.excluded should have been filtered out by skillsManifest (by_skill)" >&2
+  exit 1
+fi
+
+# Verify catalog.json + check-fragments/ package + skillsManifest filtering in ephemeral mode.
+test -f "${catalogDirNixCheck}"
+test -f "${catalogDirEffectiveEnforcement}/effective-enforcement.yaml"
+grep -q 'skill-a.markdown' "${catalogDirEffectiveEnforcement}/effective-enforcement.yaml"
+grep -q 'skill-c.no-eval' "${catalogDirEffectiveEnforcement}/effective-enforcement.yaml"
+if grep -q 'skill-b.excluded' "${catalogDirEffectiveEnforcement}/effective-enforcement.yaml"; then
+  echo "ERROR: skill-b.excluded should have been filtered out by skillsManifest (package)" >&2
+  exit 1
+fi
+
+# Verify ephemeral mode fails closed on a deliberate lint violation with zero .norma/ directory.
+fail_out="${TMPDIR:-/tmp}/fail-check-out"
+if normaBin="${normaBin}" \
+  normaPolicy="norma.yaml" \
+  normaRepoRoot="${failFixture}" \
+  normaOutDir=".norma" \
+  normaCatalogsManifest="${failCatalogsManifest}" \
+  normaSkillsManifest="" \
+  normaEphemeral="1" \
+  normaHarnessSpecs="${harnessSpecs}" \
+  out="${fail_out}" \
+  sh "${runNormaNixCheck}" > /dev/null 2>&1; then
+  echo "ERROR: ephemeral norma-nix-check unexpectedly succeeded on deliberate lint violation" >&2
+  exit 1
+fi
 
 touch "${out}"

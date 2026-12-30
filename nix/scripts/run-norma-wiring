@@ -1,34 +1,14 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # shellcheck disable=SC2154
-set -euo pipefail
+set -eu
 
 export HOME="${TMPDIR:-/tmp}/norma-wiring-home"
 mkdir -p "${HOME}"
 
-args=(
-  audit-wiring
-  --policy "${normaPolicy}"
-  --repo "${normaRepoRoot}"
-  --format human
-)
+set -- audit-wiring --policy "${normaPolicy}" --repo "${normaRepoRoot}" --format human
+[ -n "${normaHarnessSpecs:-}" ] && set -- "$@" --harness-specs "${normaHarnessSpecs}"
+[ -n "${normaCatalogsManifest:-}" ] && set -- "$@" --catalogs-manifest "${normaCatalogsManifest}"
+[ -n "${normaSkillsManifest:-}" ] && set -- "$@" --skills-manifest "${normaSkillsManifest}"
 
-if [[ -n "${normaHarnessSpecs:-}" ]]; then
-  args+=(--harness-specs "${normaHarnessSpecs}")
-fi
-
-if [[ -n "${normaCatalogsFile:-}" && -f "${normaCatalogsFile}" ]]; then
-  while IFS= read -r entry || [[ -n "${entry}" ]]; do
-    [[ -z "${entry}" ]] && continue
-    if [[ -d "${entry}" ]]; then
-      if [[ -f "${entry}/check-fragments.yaml" ]]; then
-        entry="${entry}/check-fragments.yaml"
-      elif [[ -f "${entry}/check-fragments.json" ]]; then
-        entry="${entry}/check-fragments.json"
-      fi
-    fi
-    args+=(--catalog "${entry}")
-  done < "${normaCatalogsFile}"
-fi
-
-"${normaBin}" "${args[@]}"
+"${normaBin}" "$@"
 touch "${out}"

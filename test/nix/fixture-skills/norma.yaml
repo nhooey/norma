@@ -1,0 +1,14 @@
+schema_version: "1.0"
+targets:
+  harnesses: []
+  forge: local-nix
+  git_runner: lefthook
+rules:
+  skill-a.markdown:
+    mode: error
+    stages:
+      - nix-check
+  skill-c.no-eval:
+    mode: error
+    stages:
+      - nix-check
