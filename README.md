@@ -10,7 +10,7 @@ Skill-agnostic check-policy composer in Clojure and YAML 1.2 that decouples chec
 2. **Capability-aware placement:** Validates stage, modality, determinism, cost, scope, sandbox, and `shared_build_cache` compatibility against pinned `agent-harness-specs` `canonical/index.yaml` registries and forge/runner snapshots, failing closed on unmitigated security gaps.
 3. **Staged native config composition:** Emits deterministic per-`(stage, tool)` native tool configs (`clj-kondo.edn`, `.rumdl.toml`, `sgconfig.yml`, `ruff.toml`, `.golangci.yaml`, `clippy.toml`, `.shellcheckrc`, `statix.toml`, `command-guard.yaml`, `rubric-bundle.yaml`) plus optional IDE/LSP `root_projection` configs.
 4. **Declarative reconciliation and observed wiring audit:** Reconciles `.norma/` atomically with `norma resolve`, checks drift read-only with `norma check`, and inspects observed harness/Git/Nix/CI configs via `norma audit-wiring` so `effective-enforcement.yaml` never reports phantom enforcement.
-5. **Thin stage runner:** Executes one lifecycle stage via `norma run --stage <stage>` with per-file `FileChannel` autofix locking and unified diff capture on `post-edit`, `shfmt --to-json` AST evaluation for `command-guard`, bounded `turn-end` `max_vetoes` caps, and external inferential runners configured outside repository manifests (`$XDG_CONFIG_HOME/norma/runners.yaml`).
+5. **Thin stage runner:** Executes one lifecycle stage via `norma run --stage <stage>` with per-file `FileChannel` autofix locking and unified diff capture on `post-edit`, bounded `turn-end` `max_vetoes` caps, and external inferential runners configured outside repository manifests (`$XDG_CONFIG_HOME/norma/runners.yaml`).
 
 ## CLI commands
 

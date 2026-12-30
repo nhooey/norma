@@ -82,5 +82,6 @@
       "timeout_ms": 300000
     }
   },
-  "targets": {}
+  "targets": {},
+  "external_enforcers": {}
 }

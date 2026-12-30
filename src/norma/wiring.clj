@@ -14,6 +14,7 @@
    [norma.codec.json :as json]
    [norma.codec.toml :as toml]
    [norma.codec.yaml :as yaml]
+   [norma.defaults :as defaults]
    [norma.reconcile :as reconcile]
    [norma.result :as result])
   (:import
@@ -91,6 +92,20 @@
    "unverified" 1
    "missing" 2})
 
+(def ^:private shipped-defaults-delay
+  (delay (defaults/load-shipped-defaults)))
+
+(defn- resolve-external-enforcers
+  [{:keys [config policy external-enforcers]}]
+  (let [shipped (let [res @shipped-defaults-delay]
+                  (when (result/ok? res)
+                    (get-in (:value res) ["external_enforcers"])))
+        from-config (when (map? config) (get config "external_enforcers"))
+        from-policy (when (map? policy) (get policy "external_enforcers"))]
+    (into (sorted-map)
+          (remove (comp nil? val))
+          (merge shipped from-config from-policy external-enforcers))))
+
 ;; ---------------------------------------------------------------------------
 ;; Pure command / text matchers
 ;; ---------------------------------------------------------------------------
@@ -109,6 +124,27 @@
                                     "[\"']"))]
       (boolean (or (re-find shell-pat cmd)
                    (re-find argv-pat cmd))))))
+
+(defn- command-matches-token?
+  [cmd token]
+  (when (and (string? cmd) (string? token) (not (str/blank? token)))
+    (let [pat (re-pattern (str "(?:^|[\\s\"'/])"
+                               (Pattern/quote token)
+                               "(?:$|[\\s\"'&|;)])"))]
+      (boolean (re-find pat cmd)))))
+
+(defn- matched-external-enforcer
+  "Return the alias key of the first configured external enforcer matching
+  `(cmd, target-kind, stage)`, or nil."
+  [cmd target-kind stage external-enforcers]
+  (when (and (string? cmd) (seq external-enforcers))
+    (some (fn [[enforcer-id spec]]
+            (when (and (map? spec)
+                       (= target-kind (get spec "target_kind"))
+                       (some #(= stage %) (get spec "stages" []))
+                       (some #(command-matches-token? cmd %) (get spec "match_commands" [])))
+              enforcer-id))
+          (sort-by key external-enforcers))))
 
 (defn- norma-ambiguous-command?
   "Return true when `cmd` invokes `norma run` without a statically provable `--stage <stage>`."
@@ -243,14 +279,35 @@
     :else []))
 
 (defn- classify-commands
-  [cmds stage]
+  [cmds target-kind stage external-enforcers]
   (cond
-    (some #(stage-wired-command? % stage) cmds) :verified
-    (some norma-ambiguous-command? cmds) :unverified
-    :else :missing))
+    (some #(stage-wired-command? % stage) cmds)
+    {:kind :verified}
+
+    (some #(matched-external-enforcer % target-kind stage external-enforcers) cmds)
+    {:kind :verified
+     :enforcer (some #(matched-external-enforcer % target-kind stage external-enforcers) cmds)}
+
+    (some norma-ambiguous-command? cmds)
+    {:kind :unverified}
+
+    :else
+    {:kind :missing}))
+
+(defn- format-command-classification
+  [path stage {:keys [kind enforcer]}]
+  (case kind
+    :verified {:status "verified"
+               :reason (if enforcer
+                         (str "Verified external enforcer '" enforcer "' for stage '" stage "' in '" path "'")
+                         (str "Verified 'norma run --stage " stage "' in '" path "'"))}
+    :unverified {:status "unverified"
+                 :reason (str "Ambiguous 'norma run' invocation in '" path "' without explicit '--stage " stage "'")}
+    :missing {:status "missing"
+              :reason (str "No 'norma run --stage " stage "' or matching external enforcer hook found in '" path "'")}))
 
 (defn- inspect-harness-json
-  [path content stage max-bytes]
+  [path content target-kind stage max-bytes external-enforcers]
   (let [parsed (json/parse-string content {:max-bytes max-bytes})]
     (if (result/err? parsed)
       {:status "unverified"
@@ -263,16 +320,10 @@
                                      (when (contains? event-keys k) v))
                                    (when (map? hooks-root) hooks-root))
             cmds (vec (mapcat collect-command-strings matched-sections))]
-        (case (classify-commands cmds stage)
-          :verified {:status "verified"
-                     :reason (str "Verified 'norma run --stage " stage "' in '" path "'")}
-          :unverified {:status "unverified"
-                       :reason (str "Ambiguous 'norma run' invocation in '" path "' without explicit '--stage " stage "'")}
-          :missing {:status "missing"
-                    :reason (str "No 'norma run --stage " stage "' hook found in '" path "'")})))))
+        (format-command-classification path stage (classify-commands cmds target-kind stage external-enforcers))))))
 
 (defn- inspect-harness-toml
-  [path content stage max-bytes]
+  [path content target-kind stage max-bytes external-enforcers]
   (if-not (within-max-bytes? content max-bytes)
     {:status "unverified"
      :reason (str "TOML config '" path "' exceeds max size")
@@ -289,27 +340,24 @@
                                        (when (contains? event-keys k) v))
                                      (when (map? hooks-root) hooks-root))
               cmds (vec (mapcat collect-command-strings matched-sections))]
-          (case (classify-commands cmds stage)
-            :verified {:status "verified"
-                       :reason (str "Verified 'norma run --stage " stage "' in '" path "'")}
-            :unverified {:status "unverified"
-                         :reason (str "Ambiguous 'norma run' invocation in '" path "'")}
-            :missing {:status "missing"
-                      :reason (str "No 'norma run --stage " stage "' hook found in '" path "'")}))))))
+          (format-command-classification path stage (classify-commands cmds target-kind stage external-enforcers)))))))
 
 (defn- inspect-opencode-plugin
-  [path content stage max-bytes]
+  [path content target-kind stage max-bytes external-enforcers]
   (if-not (within-max-bytes? content max-bytes)
     {:status "unverified"
      :reason (str "Plugin file '" path "' exceeds max size")}
     (let [markers (get stage->opencode-event-markers stage [])
           has-marker? (boolean (some #(str/includes? content %) markers))
           wired? (stage-wired-command? content stage)
+          ext (matched-external-enforcer content target-kind stage external-enforcers)
           ambiguous? (norma-ambiguous-command? content)]
       (cond
-        (and has-marker? wired?)
+        (and has-marker? (or wired? ext))
         {:status "verified"
-         :reason (str "Verified OpenCode hook + 'norma run --stage " stage "' in '" path "'")}
+         :reason (if ext
+                   (str "Verified OpenCode hook + external enforcer '" ext "' for stage '" stage "' in '" path "'")
+                   (str "Verified OpenCode hook + 'norma run --stage " stage "' in '" path "'"))}
 
         (or ambiguous? (and wired? (not has-marker?)))
         {:status "unverified"
@@ -320,7 +368,7 @@
          :reason (str "No OpenCode hook wiring for stage '" stage "' in '" path "'")}))))
 
 (defn- inspect-lefthook-yaml
-  [path content stage max-bytes]
+  [path content target-kind stage max-bytes external-enforcers]
   (let [parsed (yaml/parse-string content {:max-bytes max-bytes})]
     (if (result/err? parsed)
       {:status "unverified"
@@ -333,16 +381,10 @@
             job-runs (when (sequential? (get stage-cfg "jobs"))
                        (keep #(get % "run") (get stage-cfg "jobs")))
             cmds (vec (concat cmd-runs job-runs))]
-        (case (classify-commands cmds stage)
-          :verified {:status "verified"
-                     :reason (str "Verified 'norma run --stage " stage "' in '" path "'")}
-          :unverified {:status "unverified"
-                       :reason (str "Ambiguous 'norma run' command under '" stage "' in '" path "'")}
-          :missing {:status "missing"
-                    :reason (str "No 'norma run --stage " stage "' command under '" stage "' in '" path "'")})))))
+        (format-command-classification path stage (classify-commands cmds target-kind stage external-enforcers))))))
 
 (defn- inspect-prek-yaml
-  [path content stage max-bytes]
+  [path content target-kind stage max-bytes external-enforcers]
   (let [parsed (yaml/parse-string content {:max-bytes max-bytes})]
     (if (result/err? parsed)
       {:status "unverified"
@@ -355,25 +397,22 @@
                               (when (or (nil? stages) (some #(= % stage) stages))
                                 (get h "entry"))))
                           hooks)]
-        (case (classify-commands entries stage)
-          :verified {:status "verified"
-                     :reason (str "Verified 'norma run --stage " stage "' in '" path "'")}
-          :unverified {:status "unverified"
-                       :reason (str "Ambiguous 'norma run' entry in '" path "'")}
-          :missing {:status "missing"
-                    :reason (str "No 'norma run --stage " stage "' hook found in '" path "'")})))))
+        (format-command-classification path stage (classify-commands entries target-kind stage external-enforcers))))))
 
 (defn- inspect-hk-pkl
-  [path content stage max-bytes]
+  [path content target-kind stage max-bytes external-enforcers]
   (if-not (within-max-bytes? content max-bytes)
     {:status "unverified"
      :reason (str "File '" path "' exceeds max size")}
     (let [has-stage-key? (or (str/includes? content stage)
-                             (str/includes? content (str/replace stage "-" "_")))]
+                             (str/includes? content (str/replace stage "-" "_")))
+          ext (matched-external-enforcer content target-kind stage external-enforcers)]
       (cond
-        (and has-stage-key? (stage-wired-command? content stage))
+        (and has-stage-key? (or (stage-wired-command? content stage) ext))
         {:status "verified"
-         :reason (str "Verified 'norma run --stage " stage "' in '" path "'")}
+         :reason (if ext
+                   (str "Verified external enforcer '" ext "' for stage '" stage "' in '" path "'")
+                   (str "Verified 'norma run --stage " stage "' in '" path "'"))}
 
         (norma-ambiguous-command? content)
         {:status "unverified"
@@ -384,22 +423,27 @@
          :reason (str "No 'norma run --stage " stage "' wiring in '" path "'")}))))
 
 (defn- inspect-git-hook-script
-  [path content stage max-bytes]
+  [path content target-kind stage max-bytes external-enforcers]
   (if-not (within-max-bytes? content max-bytes)
     {:status "unverified"
      :reason (str "Hook script '" path "' exceeds max size")}
-    (cond
-      (stage-wired-command? content stage)
-      {:status "verified"
-       :reason (str "Verified 'norma run --stage " stage "' in '" path "'")}
+    (let [ext (matched-external-enforcer content target-kind stage external-enforcers)]
+      (cond
+        (stage-wired-command? content stage)
+        {:status "verified"
+         :reason (str "Verified 'norma run --stage " stage "' in '" path "'")}
 
-      (norma-ambiguous-command? content)
-      {:status "unverified"
-       :reason (str "Ambiguous 'norma run' invocation in '" path "'")}
+        ext
+        {:status "verified"
+         :reason (str "Verified external enforcer '" ext "' for stage '" stage "' in '" path "'")}
 
-      :else
-      {:status "missing"
-       :reason (str "No 'norma run --stage " stage "' invocation in '" path "'")})))
+        (norma-ambiguous-command? content)
+        {:status "unverified"
+         :reason (str "Ambiguous 'norma run' invocation in '" path "'")}
+
+        :else
+        {:status "missing"
+         :reason (str "No 'norma run --stage " stage "' invocation in '" path "'")}))))
 
 (defn- inspect-flake-nix
   [path content stage max-bytes]
@@ -428,7 +472,7 @@
            :reason (str "No norma nix-check wiring found in '" path "'")})))))
 
 (defn- inspect-ci-workflow-yaml
-  [path content stage max-bytes]
+  [path content target-kind stage max-bytes external-enforcers]
   (let [parsed (yaml/parse-string content {:max-bytes max-bytes})]
     (if (result/err? parsed)
       {:status "unverified"
@@ -438,16 +482,10 @@
             jobs (when (map? doc) (vals (get doc "jobs")))
             steps (mapcat #(get % "steps" []) jobs)
             runs (keep #(get % "run") steps)]
-        (case (classify-commands runs stage)
-          :verified {:status "verified"
-                     :reason (str "Verified 'norma run --stage " stage "' in '" path "'")}
-          :unverified {:status "unverified"
-                       :reason (str "Ambiguous 'norma run' step in '" path "'")}
-          :missing {:status "missing"
-                    :reason (str "No 'norma run --stage " stage "' step found in '" path "'")})))))
+        (format-command-classification path stage (classify-commands runs target-kind stage external-enforcers))))))
 
 (defn- inspect-gitlab-ci-yaml
-  [path content stage max-bytes]
+  [path content target-kind stage max-bytes external-enforcers]
   (let [parsed (yaml/parse-string content {:max-bytes max-bytes})]
     (if (result/err? parsed)
       {:status "unverified"
@@ -460,29 +498,23 @@
                                (let [s (get job "script")] (if (sequential? s) s (when (string? s) [s])))
                                (let [s (get job "before_script")] (if (sequential? s) s (when (string? s) [s])))))
                             job-maps)]
-        (case (classify-commands scripts stage)
-          :verified {:status "verified"
-                     :reason (str "Verified 'norma run --stage " stage "' in '" path "'")}
-          :unverified {:status "unverified"
-                       :reason (str "Ambiguous 'norma run' script in '" path "'")}
-          :missing {:status "missing"
-                    :reason (str "No 'norma run --stage " stage "' script found in '" path "'")})))))
+        (format-command-classification path stage (classify-commands scripts target-kind stage external-enforcers))))))
 
 (defn- inspect-file
-  [pat path content stage max-bytes]
+  [pat path content target-kind stage max-bytes external-enforcers]
   (case (:format pat)
-    :json (inspect-harness-json path content stage max-bytes)
-    :toml (inspect-harness-toml path content stage max-bytes)
-    :opencode-plugin (inspect-opencode-plugin path content stage max-bytes)
-    :lefthook-yaml (inspect-lefthook-yaml path content stage max-bytes)
-    :prek-yaml (inspect-prek-yaml path content stage max-bytes)
-    :hk-pkl (inspect-hk-pkl path content stage max-bytes)
-    :git-hook-script (inspect-git-hook-script path content stage max-bytes)
+    :json (inspect-harness-json path content target-kind stage max-bytes external-enforcers)
+    :toml (inspect-harness-toml path content target-kind stage max-bytes external-enforcers)
+    :opencode-plugin (inspect-opencode-plugin path content target-kind stage max-bytes external-enforcers)
+    :lefthook-yaml (inspect-lefthook-yaml path content target-kind stage max-bytes external-enforcers)
+    :prek-yaml (inspect-prek-yaml path content target-kind stage max-bytes external-enforcers)
+    :hk-pkl (inspect-hk-pkl path content target-kind stage max-bytes external-enforcers)
+    :git-hook-script (inspect-git-hook-script path content target-kind stage max-bytes external-enforcers)
     :flake-nix (inspect-flake-nix path content stage max-bytes)
-    :ci-workflow-yaml (inspect-ci-workflow-yaml path content stage max-bytes)
-    :gitlab-ci-yaml (inspect-gitlab-ci-yaml path content stage max-bytes)
+    :ci-workflow-yaml (inspect-ci-workflow-yaml path content target-kind stage max-bytes external-enforcers)
+    :gitlab-ci-yaml (inspect-gitlab-ci-yaml path content target-kind stage max-bytes external-enforcers)
     ;; fallback generic text inspection
-    (inspect-git-hook-script path content stage max-bytes)))
+    (inspect-git-hook-script path content target-kind stage max-bytes external-enforcers)))
 
 ;; ---------------------------------------------------------------------------
 ;; Planned bindings derivation & pure audit-wiring entry point
@@ -522,7 +554,7 @@
          vec)))
 
 (defn- audit-single-binding
-  [registry observed-files max-bytes {:keys [target target_kind stage]}]
+  [registry observed-files max-bytes external-enforcers {:keys [target target_kind stage]}]
   (if (= stage "os-sandbox")
     {:target target
      :target_kind target_kind
@@ -549,7 +581,7 @@
          :matched_files []
          :reason (str "No observed runner config file found for target '" target "' (stage '" stage "')")}
         (let [inspections (mapv (fn [[pat rel-path content]]
-                                  (assoc (inspect-file pat rel-path content stage max-bytes)
+                                  (assoc (inspect-file pat rel-path content target_kind stage max-bytes external-enforcers)
                                          :path rel-path))
                                 matching-files)
               best (first (sort-by #(get status-rank (:status %) 9) inspections))
@@ -591,7 +623,8 @@
           planned (if (some? bindings)
                     (vec (sort-by (juxt :target :stage) bindings))
                     (derive-planned-bindings input))
-          audited (mapv #(audit-single-binding registry norm-files limit %) planned)
+          ext-enforcers (resolve-external-enforcers input)
+          audited (mapv #(audit-single-binding registry norm-files limit ext-enforcers %) planned)
           observed-wiring (reduce
                            (fn [acc {:keys [target stage wiring_status]}]
                              (assoc-in acc [target stage] wiring_status))

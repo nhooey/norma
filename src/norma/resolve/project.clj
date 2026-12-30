@@ -140,7 +140,10 @@
                              (sort-by key)
                              (mapv (fn [[_ entries]] (first entries))))
              autofix (or (some #(when (not= "none" (:autofix %)) (:autofix %)) uniq-rules)
-                         "none")]
+                         "none")
+             rule-modes (into (sorted-map)
+                              (map (fn [p] [(:rule_id p) (:mode p)]))
+                              uniq-rules)]
          (assoc-in acc [stage tool]
                    (cond-> {:stage stage
                             :tool tool
@@ -148,9 +151,11 @@
                             :config_format (get tmeta "config_format")
                             :autofix autofix
                             :shared_build_cache (boolean (get tmeta "shared_build_cache"))
+                            :rule_modes rule-modes
                             :rules (mapv (fn [p]
                                            {:rule_id (:rule_id p)
                                             :mode (:mode p)
+                                            :kind (or (:kind p) (if (= "error" (:mode p)) "fail" "review"))
                                             :autofix (:autofix p)
                                             :rule (:rule p)})
                                          uniq-rules)}
@@ -207,6 +212,7 @@
                                             [tool {"config_file" (:config_file bucket)
                                                    "config_format" (:config_format bucket)
                                                    "rules" (mapv :rule_id (:rules bucket))
+                                                   "rule_modes" (into (sorted-map) (:rule_modes bucket))
                                                    "autofix" (:autofix bucket)
                                                    "shared_build_cache" (:shared_build_cache bucket)}]))
                                      tools-map)]
@@ -265,10 +271,12 @@
          (fn [acc p]
            (let [tid (:target_id p)
                  bucket (get-in config ["stages" (:stage p) "enforcement_bucket"])
+                 kind (or (:kind p) (if (= "error" (:mode p)) "fail" "review"))
                  entry {"rule_id" (:rule_id p)
                         "stage" (:stage p)
                         "tool" (:tool p)
                         "mode" (:mode p)
+                        "kind" kind
                         "wiring_status" (:wiring_status p)
                         "fail_policy" (:fail_policy p)
                         "enforcement_strength" (:enforcement_strength p)
@@ -278,31 +286,39 @@
          initial-targets
          placements)
         placements-by-rule (group-by :rule_id placements)
+        blocking-placement? (fn [p]
+                              (and (= "error" (:mode p))
+                                   (not= "review" (:kind p))))
+        sorted-buckets (fn [ps]
+                         (->> ps
+                              (map #(get-in config ["stages" (:stage %) "enforcement_bucket"]))
+                              distinct
+                              (sort-by #(rp/index-of-vec rp/all-enforcement-buckets %))
+                              vec))
         rule-summary
         (into (sorted-map)
               (map (fn [rule]
                      (let [rule-id (get rule "rule_id")
                            ps (get placements-by-rule rule-id [])
                            active-ps (remove #(= "off" (:mode %)) ps)
-                           buckets (->> active-ps
-                                        (map #(get-in config ["stages" (:stage %) "enforcement_bucket"]))
-                                        distinct
-                                        (sort-by #(rp/index-of-vec rp/all-enforcement-buckets %))
-                                        vec)
-                           default-str (if (seq active-ps)
+                           blocking-ps (filter blocking-placement? active-ps)
+                           advisory-ps (remove blocking-placement? active-ps)
+                           enforced-buckets (sorted-buckets blocking-ps)
+                           advisory-buckets (sorted-buckets advisory-ps)
+                           default-str (if (seq blocking-ps)
                                          (best-by-rank strength-rank
-                                                       (map :enforcement_strength active-ps)
+                                                       (map :enforcement_strength blocking-ps)
                                                        "inferential")
                                          (rcap/compute-enforcement-strength config
                                                                             (get rule "modality")
                                                                             "probabilistic"
                                                                             "fail_open"))
-                           ws (if (seq active-ps)
-                                (best-by-rank wiring-rank (map :wiring_status active-ps)
+                           ws (if (seq blocking-ps)
+                                (best-by-rank wiring-rank (map :wiring_status blocking-ps)
                                               (get-in config ["policy" "default_wiring_status"] "unverified"))
                                 "missing")
-                           fp (if (seq active-ps)
-                                (worst-by-rank fail-policy-rank (map :fail_policy active-ps) "fail_open")
+                           fp (if (seq blocking-ps)
+                                (worst-by-rank fail-policy-rank (map :fail_policy blocking-ps) "fail_open")
                                 "fail_open")
                            gaps (vec (distinct (concat (get all-rule-gaps rule-id [])
                                                        (mapcat :capability_gaps active-ps))))
@@ -312,7 +328,8 @@
                                        sort
                                        vec)
                            entry (cond-> {"highest_strength" default-str
-                                          "enforced_buckets" buckets
+                                          "enforced_buckets" enforced-buckets
+                                          "advisory_buckets" advisory-buckets
                                           "wiring_status" ws
                                           "fail_policy" fp
                                           "has_non_bypassable_anchor" (boolean (get anchor-by-rule rule-id false))

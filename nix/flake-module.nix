@@ -221,10 +221,7 @@
               ${cfg.nixCheck.name} = pkgs.runCommand cfg.nixCheck.name (
                 commonEnv
                 // {
-                  nativeBuildInputs = [
-                    pkgs.shfmt
-                  ]
-                  ++ cfg.extraTools;
+                  nativeBuildInputs = cfg.extraTools;
                 }
               ) (builtins.readFile ./scripts/run-norma-nix-check);
             };

@@ -2,15 +2,11 @@
   "Emit golden staged native configs and root projections for pilot and secondary
   composers so `tools/check-target-configs` can verify them offline with real
   Nix-pinned binaries (`clj-kondo`, `rumdl`, `ast-grep`, `ruff`, `golangci-lint`,
-  `shellcheck`, `statix`, and `shfmt --to-json`)."
+  `shellcheck`, and `statix`)."
   (:require
    [babashka.fs :as fs]
-   [babashka.process :as proc]
-   [norma.codec.json :as json]
-   [norma.codec.yaml :as yaml]
    [norma.compose :as compose]
-   [norma.result :as result]
-   [norma.targets.command-guard :as command-guard]))
+   [norma.result :as result]))
 
 (set! *warn-on-reflection* true)
 
@@ -129,62 +125,8 @@
       (fs/create-dirs (fs/parent dest))
       (spit (str dest) content))))
 
-(defn- parse-shell-ast
-  [script]
-  (let [{:keys [exit out err]} (proc/shell {:in script :out :string :err :string :continue true}
-                                           "shfmt" "--to-json")]
-    (if (zero? (long exit))
-      (json/parse-string out)
-      (result/err :shfmt/parse-failed (str "shfmt --to-json failed: " err)))))
-
-(defn- verify-command-guard!
-  [yaml-path]
-  (let [cfg-res (yaml/parse-string (slurp yaml-path))]
-    (when-not (result/ok? cfg-res)
-      (binding [*out* *err*]
-        (println "Failed to parse command-guard.yaml:" (:errors cfg-res)))
-      (System/exit 1))
-    (let [cfg (:value cfg-res)
-          evasions [["pipeline" "echo hi | rm -rf /"]
-                    ["subshell" "false || (git push --force origin main)"]
-                    ["command-subst" "echo $(rm -rf /)"]
-                    ["quoted-cmd" "'r'\"m\" -rf /"]
-                    ["sh-c" "sh -c 'rm -rf /'"]]
-          safe-cmds ["echo hello" "git status" "rm -f /tmp/scratch.txt"]]
-      (doseq [[label script] evasions]
-        (let [ast-res (parse-shell-ast script)
-              eval-res (when (result/ok? ast-res)
-                         (command-guard/evaluate-ast cfg (:value ast-res)
-                                                     {:parse-shell-fn parse-shell-ast}))]
-          (when-not (and (result/ok? ast-res)
-                         (result/ok? eval-res)
-                         (false? (get-in eval-res [:value :allowed?])))
-            (binding [*out* *err*]
-              (println "Expected command-guard to deny evasion" label script "got:" eval-res))
-            (System/exit 1))))
-      (doseq [script safe-cmds]
-        (let [ast-res (parse-shell-ast script)
-              eval-res (when (result/ok? ast-res)
-                         (command-guard/evaluate-ast cfg (:value ast-res)
-                                                     {:parse-shell-fn parse-shell-ast}))]
-          (when-not (and (result/ok? ast-res)
-                         (result/ok? eval-res)
-                         (true? (get-in eval-res [:value :allowed?])))
-            (binding [*out* *err*]
-              (println "Expected command-guard to allow safe command" script "got:" eval-res))
-            (System/exit 1)))))))
-
-(let [[arg1 arg2] *command-line-args*]
-  (cond
-    (= "--verify-command-guard" arg1)
-    (do
-      (when-not arg2
-        (binding [*out* *err*]
-          (println "Usage: clojure -M tools/emit_target_configs.clj --verify-command-guard <yaml-path>"))
-        (System/exit 2))
-      (verify-command-guard! arg2))
-
-    (some? arg1)
+(let [[arg1] *command-line-args*]
+  (if (some? arg1)
     (let [res (compose/compose-stage-buckets
                golden-stage-buckets
                {:out-dir ".norma"
@@ -196,8 +138,6 @@
       (let [{:keys [files root-projections]} (:value res)]
         (write-files! arg1 files)
         (write-files! arg1 root-projections)))
-
-    :else
     (do
       (binding [*out* *err*]
         (println "Usage: clojure -M tools/emit_target_configs.clj <out-dir>"))

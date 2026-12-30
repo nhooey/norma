@@ -48,6 +48,7 @@ rule_summary:
     enforced_buckets:
       - "local_vcs"
       - "nix_check"
+    advisory_buckets: []
     wiring_status: "verified"
     fail_policy: "fail_closed"
     has_non_bypassable_anchor: true
@@ -59,6 +60,7 @@ rule_summary:
     highest_strength: "bypassable_deterministic"
     enforced_buckets:
       - "in_loop"
+    advisory_buckets: []
     wiring_status: "verified"
     fail_policy: "fail_open"
     has_non_bypassable_anchor: false

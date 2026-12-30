@@ -205,3 +205,43 @@
           (is (true? (:all_verified? audit)))))
       (finally
         (delete-tree! tmp)))))
+
+(deftest external-enforcers-wiring-audit-test
+  (testing "shipped external_enforcers mark standalone hook configs verified and fail closed when absent"
+    (let [observed {".claude/settings.json"
+                    "{\"hooks\":{\"PreToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"bin/command-guard --config .norma/stages/pre-tool/command-guard.yaml\"}]}],\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"python3 hooks/rumdl_post_tool_use.py\"}]}]}}"
+                    ".agents/hooks.json"
+                    "{\"hooks\":{\"pre_tool_use\":[{\"command\":\"cc-safety-net\"}],\"post_tool_use\":[{\"command\":\"agy-markdown-lint\"}]}}"
+                    "lefthook.yml"
+                    "pre-commit:\n  jobs:\n    - name: marshal\n      run: git-marshal check\n"}
+          bindings [{:target "claude-code" :target_kind "harness" :stage "pre-tool"}
+                    {:target "claude-code" :target_kind "harness" :stage "post-edit"}
+                    {:target "claude-code" :target_kind "harness" :stage "turn-end"}
+                    {:target "antigravity-cli" :target_kind "harness" :stage "pre-tool"}
+                    {:target "antigravity-cli" :target_kind "harness" :stage "post-edit"}
+                    {:target "lefthook" :target_kind "git_runner" :stage "pre-commit"}
+                    {:target "lefthook" :target_kind "git_runner" :stage "pre-push"}]
+          res (wiring/audit-wiring {:observed-files observed
+                                    :bindings bindings})]
+      (is (result/ok? res))
+      (let [ow (get-in res [:value :observed-wiring])]
+        (is (= "verified" (get-in ow ["claude-code" "pre-tool"])))
+        (is (= "verified" (get-in ow ["claude-code" "post-edit"])))
+        (is (= "missing" (get-in ow ["claude-code" "turn-end"])))
+        (is (= "verified" (get-in ow ["antigravity-cli" "pre-tool"])))
+        (is (= "verified" (get-in ow ["antigravity-cli" "post-edit"])))
+        (is (= "verified" (get-in ow ["lefthook" "pre-commit"])))
+        (is (= "missing" (get-in ow ["lefthook" "pre-push"]))))))
+
+  (testing "norma.yaml policy external_enforcers overrides merge cleanly"
+    (let [observed {".claude/settings.json"
+                    "{\"hooks\":{\"PreToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"custom-guard --strict\"}]}]}}"}
+          policy {"external_enforcers"
+                  {"custom-guard" {"target_kind" "harness"
+                                   "stages" ["pre-tool"]
+                                   "match_commands" ["custom-guard"]}}}
+          res (wiring/audit-wiring {:observed-files observed
+                                    :policy policy
+                                    :bindings [{:target "claude-code" :target_kind "harness" :stage "pre-tool"}]})]
+      (is (result/ok? res))
+      (is (= "verified" (get-in res [:value :observed-wiring "claude-code" "pre-tool"]))))))

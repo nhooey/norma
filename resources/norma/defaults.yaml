@@ -630,7 +630,7 @@ targets:
       - "post-edit"
       - "pre-commit"
       - "nix-check"
-  # Shell AST command guard backed by Nix-pinned shfmt --to-json.
+  # Declarative shell AST command guard emitting pure-data command-guard.yaml for external hook binaries.
   command-guard:
     # Primary check modality for this target. Allowed: modality alias in compatibility.modalities.
     modality: "deterministic"
@@ -665,3 +665,73 @@ targets:
     default_stages:
       - "turn-end"
       - "pr-check"
+
+# Declarative standalone external enforcers recognized by `norma audit-wiring`
+# alongside direct `norma run --stage <stage>` invocations.
+external_enforcers:
+  # Standalone shell AST command-guard hook binary.
+  command-guard:
+    # Target capability domain this enforcer covers. Allowed: "harness" | "git_runner" | "forge".
+    target_kind: "harness"
+    # Lifecycle stages satisfied when this enforcer is wired. Allowed: non-empty list of stage aliases.
+    stages:
+      - "pre-tool"
+    # Command basenames or path suffixes matched in observed hook configs.
+    match_commands:
+      - "command-guard"
+      - "bin/command-guard"
+    # Tool aliases covered by this external enforcer.
+    tools:
+      - "command-guard"
+  # Commit and push hygiene enforcer invoked from Git hooks.
+  git-marshal:
+    # Target capability domain this enforcer covers. Allowed: "harness" | "git_runner" | "forge".
+    target_kind: "git_runner"
+    # Lifecycle stages satisfied when this enforcer is wired. Allowed: non-empty list of stage aliases.
+    stages:
+      - "pre-commit"
+      - "pre-push"
+    # Command basenames or path suffixes matched in observed Git hook configs.
+    match_commands:
+      - "git-marshal"
+    # Tool aliases covered by this external enforcer.
+    tools: []
+  # Claude Code safety-net pre-tool hook binary.
+  cc-safety-net:
+    # Target capability domain this enforcer covers. Allowed: "harness" | "git_runner" | "forge".
+    target_kind: "harness"
+    # Lifecycle stages satisfied when this enforcer is wired. Allowed: non-empty list of stage aliases.
+    stages:
+      - "pre-tool"
+    # Command basenames or path suffixes matched in observed hook configs.
+    match_commands:
+      - "cc-safety-net"
+    # Tool aliases covered by this external enforcer.
+    tools:
+      - "command-guard"
+  # Antigravity standalone Markdown lint post-edit hook binary.
+  agy-markdown-lint:
+    # Target capability domain this enforcer covers. Allowed: "harness" | "git_runner" | "forge".
+    target_kind: "harness"
+    # Lifecycle stages satisfied when this enforcer is wired. Allowed: non-empty list of stage aliases.
+    stages:
+      - "post-edit"
+    # Command basenames or path suffixes matched in observed hook configs.
+    match_commands:
+      - "agy-markdown-lint"
+    # Tool aliases covered by this external enforcer.
+    tools:
+      - "rumdl"
+  # PostToolUse Python hook wrapper invoking rumdl on edited Markdown files.
+  rumdl-post-tool-use:
+    # Target capability domain this enforcer covers. Allowed: "harness" | "git_runner" | "forge".
+    target_kind: "harness"
+    # Lifecycle stages satisfied when this enforcer is wired. Allowed: non-empty list of stage aliases.
+    stages:
+      - "post-edit"
+    # Command basenames or path suffixes matched in observed hook configs.
+    match_commands:
+      - "rumdl_post_tool_use.py"
+    # Tool aliases covered by this external enforcer.
+    tools:
+      - "rumdl"

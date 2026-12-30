@@ -9,6 +9,8 @@ stages:
         autofix: none
         config_file: sgconfig.yml
         config_format: yaml
+        rule_modes:
+          shell.no-eval: error
         rules:
         - shell.no-eval
         shared_build_cache: false
@@ -16,6 +18,8 @@ stages:
         autofix: none
         config_file: clj-kondo.edn
         config_format: edn
+        rule_modes:
+          clojure.clj-kondo: error
         rules:
         - clojure.clj-kondo
         shared_build_cache: false
@@ -23,6 +27,8 @@ stages:
         autofix: none
         config_file: .rumdl.toml
         config_format: toml
+        rule_modes:
+          markdown.rumdl: error
         rules:
         - markdown.rumdl
         shared_build_cache: false
@@ -35,6 +41,8 @@ stages:
         autofix: none
         config_file: sgconfig.yml
         config_format: yaml
+        rule_modes:
+          shell.no-eval: error
         rules:
         - shell.no-eval
         shared_build_cache: false
@@ -42,6 +50,8 @@ stages:
         autofix: none
         config_file: clj-kondo.edn
         config_format: edn
+        rule_modes:
+          clojure.clj-kondo: error
         rules:
         - clojure.clj-kondo
         shared_build_cache: false
@@ -49,6 +59,8 @@ stages:
         autofix: none
         config_file: .rumdl.toml
         config_format: toml
+        rule_modes:
+          markdown.rumdl: error
         rules:
         - markdown.rumdl
         shared_build_cache: false

@@ -3,13 +3,12 @@
 
   Reads `.norma/check-plan.yaml` (validating schema and enforcing the
   untrusted-command firewall), dispatches strictly to built-in trusted tool
-  adapters on `PATH` via `babashka.process`, runs `command-guard` via
-  Nix-pinned `shfmt --to-json` + `norma.targets.command-guard/evaluate-ast`,
-  performs per-file `FileChannel/lock` locking with unified autofix diff
-  capture on `post-edit`, enforces `turn-end` `max_vetoes` counters, evaluates
-  `hybrid_gate` deterministic pre-filters before escalating, and delegates
-  `prompt_judge` / `agent_reviewer` / `holdout_scenario` checks exclusively to
-  trusted adapters in `$XDG_CONFIG_HOME/norma/runners.yaml` or explicit CLI flags."
+  adapters on `PATH` via `babashka.process`, performs per-file
+  `FileChannel/lock` locking with unified autofix diff capture on `post-edit`,
+  enforces `turn-end` `max_vetoes` counters, evaluates `hybrid_gate`
+  deterministic pre-filters before escalating, and delegates `prompt_judge` /
+  `agent_reviewer` / `holdout_scenario` checks exclusively to trusted adapters
+  in `$XDG_CONFIG_HOME/norma/runners.yaml` or explicit CLI flags."
   (:require
    [babashka.fs :as fs]
    [babashka.process :as proc]
@@ -21,8 +20,7 @@
    [norma.report :as report]
    [norma.result :as result]
    [norma.schema :as schema]
-   [norma.shell.io :as sio]
-   [norma.targets.command-guard :as command-guard])
+   [norma.shell.io :as sio])
   (:import
    (java.nio.file FileSystems Path)))
 
@@ -207,51 +205,6 @@
                      acc)))
                {}
                runners-map)))))))))
-
-;; ---------------------------------------------------------------------------
-;; `shfmt --to-json` worker for `command-guard`
-;; ---------------------------------------------------------------------------
-
-(defn parse-shell-with-shfmt
-  "Parse shell command string `cmd-str` into a structured AST map using Nix-pinned `shfmt --to-json`."
-  ([cmd-str]
-   (parse-shell-with-shfmt cmd-str exec-process!))
-  ([cmd-str exec-fn]
-   (if-not (string? cmd-str)
-     (result/err :command-guard/missing-command "Shell command string must be a string")
-     (result/let-ok
-      [res (exec-fn ["shfmt" "--to-json"] {:stdin cmd-str})]
-      (if-not (zero? (:exit res))
-        (result/err :command-guard/shfmt-parse-failed
-                    (str "shfmt --to-json failed to parse command: " (str/trim (:err res))))
-        (json/parse-string (:out res)))))))
-
-(defn run-command-guard
-  "Execute `command-guard` against `command-str` using staged `command-guard.yaml` and `shfmt --to-json`."
-  [{:keys [config-path command-str exec-fn fail-policy]}]
-  (let [runner (or exec-fn exec-process!)
-        strength (if (= "fail_open" fail-policy)
-                   "bypassable_deterministic"
-                   "deterministic")]
-    (if (str/blank? (or command-str ""))
-      (result/ok {:findings [] :skipped 0})
-      (result/let-ok
-       [raw-cfg (sio/read-utf8-file config-path)
-        cfg (yaml/parse-string raw-cfg)
-        ast (parse-shell-with-shfmt command-str runner)
-        eval-res (command-guard/evaluate-ast
-                  cfg
-                  ast
-                  {:parse-shell-fn #(parse-shell-with-shfmt % runner)})]
-       (let [findings (mapv (fn [f]
-                              {"rule_id" (or (:rule_id f) "command-guard.match")
-                               "tool" "command-guard"
-                               "severity" (if (= "deny" (:action f)) "error" "warning")
-                               "message" (or (:message f)
-                                             (str "Command '" (:command f) "' matched command-guard rule"))
-                               "enforcement_strength" strength})
-                            (:findings eval-res))]
-         (result/ok {:findings findings :skipped 0}))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Pure output parsers for built-in deterministic tools
@@ -634,7 +587,7 @@
   - `:lock-dir` — optional override directory for `FileChannel/lock` lockfiles
   - `:lock-timeout-ms` — optional per-file lock timeout
   - `:exec-fn` — optional subprocess executor override for hermetic testing"
-  [{:keys [stage norma-dir repo-dir files changed-from command veto-count
+  [{:keys [stage norma-dir repo-dir files changed-from veto-count
            runners-config env lock-dir lock-timeout-ms exec-fn measure-duration?]}]
   (let [n-dir (or norma-dir ".norma")
         r-dir (or repo-dir ".")
@@ -740,10 +693,7 @@
                                    tool-res
                                    (case tool
                                      "command-guard"
-                                     (run-command-guard {:config-path cfg-path
-                                                         :command-str command
-                                                         :exec-fn runner
-                                                         :fail-policy fail-policy})
+                                     (result/ok {:findings [] :skipped 1})
 
                                      "rubric-bundle"
                                      (run-rubric-bundle {:config-path cfg-path

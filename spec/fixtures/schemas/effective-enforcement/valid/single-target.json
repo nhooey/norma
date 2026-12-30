@@ -3,6 +3,7 @@
   "capability_gaps": [],
   "rule_summary": {
     "clojure.kondo.unused-binding": {
+      "advisory_buckets": [],
       "bypass_surfaces": [],
       "capability_gaps": [],
       "enforced_buckets": [

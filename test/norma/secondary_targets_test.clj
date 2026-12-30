@@ -1,12 +1,10 @@
 (ns norma.secondary-targets-test
   (:require
-   [babashka.process :as proc]
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing]]
    [clojure.test.check.clojure-test :refer [defspec]]
    [clojure.test.check.generators :as gen]
    [clojure.test.check.properties :as prop]
-   [norma.codec.json :as json]
    [norma.codec.toml :as toml]
    [norma.codec.yaml :as yaml]
    [norma.compose :as compose]
@@ -39,15 +37,6 @@
            "scope" "file"
            "supports_scopes" ["file" "changed_files" "package" "repo"]
            "fragment" fragment}}))
-
-(defn- parse-shell-ast
-  "Invoke Nix-pinned `shfmt --to-json` on `script` and parse the resulting JSON AST."
-  [script]
-  (let [{:keys [exit out err]} (proc/shell {:in script :out :string :err :string :continue true}
-                                           "shfmt" "--to-json")]
-    (if (zero? (long exit))
-      (json/parse-string out)
-      (result/err :shfmt/parse-failed (str "shfmt --to-json failed: " err)))))
 
 ;; ---------------------------------------------------------------------------
 ;; 1. Unit tests for clippy, shellcheck, statix, and command-guard
@@ -206,98 +195,10 @@
                  {:stage "pre-tool"}
                  [(resolved-entry "sec/bad-guard" "command-guard" bad-frag)])]
         (is (result/err? res))
-        (is (= :command-guard/regex-parser-forbidden (:code (first (:errors res))))))))
-
-  (testing "command-guard evaluate-ast rejects regex-only config maps"
-    (let [ast (:value (parse-shell-ast "echo hi"))
-          res (command-guard/evaluate-ast {"parser" "regex" "rules" []} ast)]
-      (is (result/err? res))
-      (is (= :command-guard/regex-parser-forbidden (:code (first (:errors res))))))))
+        (is (= :command-guard/regex-parser-forbidden (:code (first (:errors res)))))))))
 
 ;; ---------------------------------------------------------------------------
-;; 3. Compound-shell evasion tests over real `shfmt --to-json` JSON ASTs
-;; ---------------------------------------------------------------------------
-
-(deftest command-guard-compound-shell-evasions-test
-  (let [composed (command-guard/compose-stage
-                  {:stage "pre-tool"}
-                  [(resolved-entry "sec/no-rm-rf-root" "command-guard"
-                                   {"parser" "shell_ast"
-                                    "action" "deny"
-                                    "match" {"command" "rm"
-                                             "flags_all" ["-r" "-f"]
-                                             "args_any" ["/" "~"]}
-                                    "message" "No rm -rf /"})
-                   (resolved-entry "sec/no-git-force-push" "command-guard"
-                                   {"parser" "shell_ast"
-                                    "action" "deny"
-                                    "match" {"command" "git"
-                                             "subcommand" "push"
-                                             "flags_any" ["-f" "--force"]}
-                                    "message" "No git force push"})
-                   (resolved-entry "sec/no-git-reset-hard" "command-guard"
-                                   {"parser" "shell_ast"
-                                    "action" "deny"
-                                    "match" {"command" "git"
-                                             "subcommand" "reset"
-                                             "flags_any" ["--hard"]}
-                                    "message" "No git reset --hard"})
-                   (resolved-entry "sec/no-redirect-etc" "command-guard"
-                                   {"parser" "shell_ast"
-                                    "action" "deny"
-                                    "match" {"redirect_ops" [">" ">>"]
-                                             "command" "tee"}
-                                    "message" "No redirected tee"})])
-        _ (is (result/ok? composed))
-        cfg (:value (yaml/parse-string (get-in composed [:value "command-guard.yaml"])))
-        eval-script (fn [script]
-                      (let [ast-res (parse-shell-ast script)]
-                        (is (result/ok? ast-res) (str "Failed to parse script: " script))
-                        (command-guard/evaluate-ast cfg (:value ast-res)
-                                                    {:parse-shell-fn parse-shell-ast})))]
-
-    (testing "evasion attempts are all caught and denied"
-      (doseq [[label script expected-rule]
-              [["simple command" "rm -rf /" "sec/no-rm-rf-root"]
-               ["split flags" "rm -r -f /" "sec/no-rm-rf-root"]
-               ["pipeline" "echo hi | rm -rf /" "sec/no-rm-rf-root"]
-               ["boolean AND" "true && rm -rf /" "sec/no-rm-rf-root"]
-               ["boolean OR + subshell" "false || (git push --force origin main)" "sec/no-git-force-push"]
-               ["command substitution $()" "echo $(rm -rf /)" "sec/no-rm-rf-root"]
-               ["double-quoted command substitution" "echo \"$(rm -rf /)\"" "sec/no-rm-rf-root"]
-               ["backtick substitution" "echo `rm -rf /`" "sec/no-rm-rf-root"]
-               ["quoted/concatenated command word" "'r'\"m\" -rf /" "sec/no-rm-rf-root"]
-               ["backslash-escaped command word" "\\r\\m -rf /" "sec/no-rm-rf-root"]
-               ["absolute path binary" "/bin/rm -rf /" "sec/no-rm-rf-root"]
-               ["env wrapper" "env FOO=1 rm -rf /" "sec/no-rm-rf-root"]
-               ["command builtin wrapper" "command rm -rf /" "sec/no-rm-rf-root"]
-               ["sudo wrapper" "sudo -u root rm -rf /" "sec/no-rm-rf-root"]
-               ["sh -c nested shell" "sh -c 'rm -rf /'" "sec/no-rm-rf-root"]
-               ["bash -lc nested shell" "bash -lc \"git reset --hard HEAD~1\"" "sec/no-git-reset-hard"]
-               ["eval nested shell" "eval \"git push -f origin main\"" "sec/no-git-force-push"]
-               ["assignment command substitution" "X=$(rm -rf /) echo ok" "sec/no-rm-rf-root"]
-               ["redirect operator match" "tee /tmp/out > /dev/null" "sec/no-redirect-etc"]]]
-        (let [res (eval-script script)]
-          (is (result/ok? res) (str label ": unexpected error " (:errors res)))
-          (is (false? (get-in res [:value :allowed?]))
-              (str label " (" script ") should be DENIED, findings=" (get-in res [:value :findings])))
-          (is (some #(= expected-rule (:rule_id %)) (get-in res [:value :findings]))
-              (str label " expected rule " expected-rule ", got " (get-in res [:value :findings]))))))
-
-    (testing "benign commands are allowed"
-      (doseq [safe-script ["echo hello world"
-                           "git status"
-                           "git push origin feature-branch"
-                           "rm -f /tmp/scratch.txt"
-                           "sh -c 'echo safe'"]]
-        (let [res (eval-script safe-script)]
-          (is (result/ok? res))
-          (is (true? (get-in res [:value :allowed?]))
-              (str "Safe script '" safe-script "' was unexpectedly denied: "
-                   (get-in res [:value :findings]))))))))
-
-;; ---------------------------------------------------------------------------
-;; 4. Registry integration: all 10 built-in targets + custom target descriptors
+;; 3. Registry integration: all 10 built-in targets + custom target descriptors
 ;; ---------------------------------------------------------------------------
 
 (deftest default-registry-all-10-targets-and-custom-test

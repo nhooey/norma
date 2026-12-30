@@ -446,14 +446,15 @@
       "fail_open"))
 
 (defn non-bypassable-anchor-placement?
-  "Return true when `placement` provides a non-bypassable fail-closed security anchor."
+  "Return true when `placement` provides a blocking non-bypassable fail-closed security anchor."
   [registry config forge-id placement]
   (let [stage (:stage placement)
         mode (:mode placement)
+        kind (:kind placement)
         fp (:fail_policy placement)
         anchors (set (get-in config ["fallback_ladders" "security_anchors"] []))]
-    (and (not= mode "off")
-         (not= mode "advisory")
+    (and (= mode "error")
+         (not= kind "review")
          (= fp "fail_closed")
          (contains? anchors stage)
          (case stage
@@ -490,6 +491,7 @@
                     :stage to-stage
                     :tool (get rule "tool")
                     :mode mode
+                    :kind (if (= mode "error") "fail" "review")
                     :autofix autofix
                     :max_vetoes mv-to
                     :wiring_status ws
@@ -555,6 +557,7 @@
                                 :stage stage
                                 :tool (get rule "tool")
                                 :mode mode
+                                :kind (if (= mode "error") "fail" "review")
                                 :autofix autofix
                                 :max_vetoes (:value mv-res)
                                 :wiring_status ws
@@ -625,6 +628,7 @@
                                     :stage stage
                                     :tool (get rule "tool")
                                     :mode "advisory"
+                                    :kind "review"
                                     :autofix "none"
                                     :max_vetoes nil
                                     :wiring_status ws
