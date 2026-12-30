@@ -177,23 +177,51 @@
      (result/ok valid))))
 
 (defn- load-catalogs
-  [repo-dir policy catalog-args]
-  (let [from-flags (cond
+  [repo-dir policy opts]
+  (let [catalog-args (:catalog opts)
+        catalogs-manifest-arg (:catalogs-manifest opts)
+        skills-manifest-arg (:skills-manifest opts)
+        from-flags (cond
                      (sequential? catalog-args) (vec catalog-args)
                      (string? catalog-args) [catalog-args]
-                     :else [])
-        from-policy (when (empty? from-flags)
-                      (vec (keep (fn [entry]
-                                   (cond
-                                     (string? entry) entry
-                                     (map? entry) (get entry "path")
-                                     :else nil))
-                                 (or (get policy "catalogs") []))))
-        raw-paths (if (seq from-flags) from-flags from-policy)
-        resolved-paths (mapv #(resolve-path-against repo-dir %) raw-paths)]
-    (if (empty? resolved-paths)
-      (result/ok {"schema_version" "1.0" "checks" []})
-      (catalog/load-catalog-files resolved-paths))))
+                     :else [])]
+    (result/let-ok
+     [skills-manifest (if (and (string? skills-manifest-arg)
+                               (not (str/blank? skills-manifest-arg)))
+                        (catalog/load-skills-manifest-file
+                         (resolve-path-against repo-dir skills-manifest-arg))
+                        (result/ok nil))
+      from-manifest (if (and (string? catalogs-manifest-arg)
+                             (not (str/blank? catalogs-manifest-arg)))
+                      (catalog/expand-catalogs-manifest-file
+                       (resolve-path-against repo-dir catalogs-manifest-arg)
+                       skills-manifest)
+                      (result/ok []))
+      expanded-flags (result/collect
+                      (map #(catalog/expand-catalog-path
+                             (resolve-path-against repo-dir %)
+                             skills-manifest)
+                           from-flags))
+      explicit-paths (result/ok (into (mapv #(resolve-path-against repo-dir %) from-manifest)
+                                      (apply concat expanded-flags)))
+      final-paths (if (seq explicit-paths)
+                    (result/ok explicit-paths)
+                    (let [policy-paths (vec (keep (fn [entry]
+                                                    (cond
+                                                      (string? entry) entry
+                                                      (map? entry) (get entry "path")
+                                                      :else nil))
+                                                  (or (get policy "catalogs") [])))]
+                      (result/let-ok
+                       [expanded (result/collect
+                                  (map #(catalog/expand-catalog-path
+                                         (resolve-path-against repo-dir %)
+                                         skills-manifest)
+                                       policy-paths))]
+                       (result/ok (vec (apply concat expanded))))))]
+     (if (empty? final-paths)
+       (result/ok {"schema_version" "1.0" "checks" []})
+       (catalog/load-catalog-files final-paths)))))
 
 (defn- load-capability-registry
   [opts env]
@@ -215,7 +243,7 @@
   (let [repo-dir (or (:repo opts) ".")]
     (result/let-ok
      [policy (load-policy-file repo-dir (:policy opts))
-      cat (load-catalogs repo-dir policy (:catalog opts))
+      cat (load-catalogs repo-dir policy opts)
       registry (load-capability-registry opts env)
       observed-configs (if (fs/directory? (fs/path repo-dir))
                          (wiring/read-observed-configs repo-dir {:registry registry :policy policy})
@@ -543,6 +571,8 @@
 (def ^:private common-resolve-spec
   {:policy {:desc "Path to norma.yaml policy file"}
    :catalog {:coerce [] :desc "Path to check-fragments catalog (repeatable)"}
+   :catalogs-manifest {:desc "Path to JSON catalog descriptor manifest"}
+   :skills-manifest {:desc "Path to .agents/skills.yaml manifest for filtering skill catalogs"}
    :harness-specs {:desc "Path to pinned agent-harness-specs registry"}
    :forge-specs {:desc "Path to external forge/runner capability snapshots"}
    :repo {:desc "Repository root directory"}

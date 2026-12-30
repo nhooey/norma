@@ -462,3 +462,38 @@
         (let [res (tc/quick-check 50 p)]
           (is (true? (:pass? res))
               (str "Property '" label "' failed: " (pr-str res))))))))
+
+(deftest skills-manifest-and-catalog-selection-test
+  (testing "parse-skills-manifest parses family, families, skills, extra, and exclude"
+    (let [res (catalog/parse-skills-manifest
+               "family: core\nfamilies:\n  - ops\nskills:\n  - skill-d\nextra:\n  - skill-c\nexclude:\n  - skill-b\n")]
+      (is (result/ok? res))
+      (is (= {:direct #{"skill-c" "skill-d"}
+              :families #{"core" "ops"}
+              :exclude #{"skill-b"}}
+             (:value res)))))
+
+  (testing "extract-family-skills supports both flat skill arrays and structured family objects"
+    (is (= {"core" #{"skill-a" "skill-b"}
+            "ops" #{"skill-e"}}
+           (catalog/extract-family-skills
+            {"families" {"core" ["skill-a" "skill-b"]
+                         "ops" {"skills" ["skill-e"]}}}))))
+
+  (testing "select-skill-catalog-paths sorts deterministically and filters by expanded manifest"
+    (let [by-skill {"skill-c" "/p/c.yaml"
+                    "skill-a" "/p/a.yaml"
+                    "skill-b" "/p/b.yaml"}
+          family-skills {"core" #{"skill-a" "skill-b"}}
+          manifest {:direct #{"skill-c"}
+                    :families #{"core"}
+                    :exclude #{"skill-b"}}]
+      (is (= ["/p/a.yaml" "/p/b.yaml" "/p/c.yaml"]
+             (catalog/select-skill-catalog-paths by-skill nil family-skills)))
+      (is (= ["/p/a.yaml" "/p/c.yaml"]
+             (catalog/select-skill-catalog-paths by-skill manifest family-skills)))))
+
+  (testing "expand-catalog-descriptor rejects unsupported kinds fail-closed"
+    (let [res (catalog/expand-catalog-descriptor {"kind" "unknown"} nil)]
+      (is (result/err? res))
+      (is (contains? (error-codes res) :catalog/invalid-input)))))

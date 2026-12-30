@@ -8,6 +8,7 @@
   multiple catalogs deterministically sorted by `rule_id`."
   (:require
    [clojure.java.io :as io]
+   [clojure.set :as set]
    [clojure.string :as str]
    [norma.codec.json :as json]
    [norma.codec.yaml :as yaml]
@@ -574,3 +575,218 @@
                       (result/map-error-path (load-catalog-file p opts) [(str p)]))
                     paths))]
       (merge-catalogs loaded opts)))))
+
+;; ---------------------------------------------------------------------------
+;; Skills-manifest filtering & multi-catalog descriptor expansion
+;; ---------------------------------------------------------------------------
+
+(defn- normalize-name-list
+  [x]
+  (cond
+    (string? x) (if (str/blank? x) #{} #{x})
+    (map? x) (into #{} (filter non-blank-string? (map key->str (keys x))))
+    (sequential? x) (into #{}
+                          (keep (fn [elem]
+                                  (cond
+                                    (non-blank-string? elem) elem
+                                    (and (map? elem) (non-blank-string? (get elem "name")))
+                                    (get elem "name")
+                                    :else nil))
+                                x))
+    :else #{}))
+
+(defn parse-skills-manifest
+  "Parse a YAML 1.2 or JSON `.agents/skills.yaml` manifest string into
+  `{:direct #{...} :families #{...} :exclude #{...}}`."
+  ([s]
+   (parse-skills-manifest s {}))
+  ([s {:keys [format source]}]
+   (let [fmt (or format (infer-format source) :yaml)]
+     (result/let-ok
+      [parsed (case fmt
+                :yaml (yaml/parse-string s)
+                :json (json/parse-string s)
+                (result/err :catalog/unsupported-format
+                            (str "Unsupported skills manifest format for '" (or source fmt) "'")))]
+      (if-not (or (nil? parsed) (map? parsed))
+        (result/err :catalog/invalid-input "Skills manifest root must be a map")
+        (let [m (or parsed {})]
+          (result/ok
+           {:direct (set/union (normalize-name-list (get m "skills"))
+                               (normalize-name-list (get m "extra")))
+            :families (set/union (normalize-name-list (get m "family"))
+                                 (normalize-name-list (get m "families")))
+            :exclude (normalize-name-list (get m "exclude"))})))))))
+
+(defn load-skills-manifest-file
+  "Read and parse a `.agents/skills.yaml` (or `.json`) manifest file from disk."
+  [path]
+  (let [^File f (io/file path)]
+    (cond
+      (not (.exists f))
+      (result/err :catalog/file-not-found (str "Skills manifest not found: " path))
+
+      (not (.isFile f))
+      (result/err :catalog/invalid-input (str "Skills manifest path is not a regular file: " path))
+
+      :else
+      (parse-skills-manifest (slurp f) {:source (.getName f)}))))
+
+(defn extract-family-skills
+  "Extract `{family-name #{skill-name ...}}` from a parsed `catalog.json` map."
+  [catalog-json]
+  (let [families (when (map? catalog-json) (get catalog-json "families"))]
+    (if-not (map? families)
+      {}
+      (reduce-kv
+       (fn [acc fam-name members]
+         (let [skills (cond
+                        (and (map? members) (contains? members "skills"))
+                        (normalize-name-list (get members "skills"))
+                        :else
+                        (normalize-name-list members))]
+           (assoc acc (key->str fam-name) skills)))
+       {}
+       families))))
+
+(defn active-skill-names
+  "Compute the active skill name set from a parsed skills manifest and family map."
+  [{:keys [direct families exclude]} family-skills]
+  (let [expanded (reduce (fn [acc fam]
+                           (set/union acc (get family-skills fam #{})))
+                         #{}
+                         families)]
+    (set/difference (set/union (or direct #{}) expanded)
+                    (or exclude #{}))))
+
+(defn select-skill-catalog-paths
+  "Select catalog paths from `{skill-name path}` sorted deterministically by skill name.
+  When `skills-manifest` is non-nil, restrict to active skills after expanding `family-skills`."
+  [by-skill-map skills-manifest family-skills]
+  (let [sorted-keys (sort (keys by-skill-map))]
+    (if (nil? skills-manifest)
+      (mapv #(get by-skill-map %) sorted-keys)
+      (let [active (active-skill-names skills-manifest family-skills)]
+        (into []
+              (comp (filter #(contains? active %))
+                    (map #(get by-skill-map %)))
+              sorted-keys)))))
+
+(defn- resolve-catalog-entry-path
+  [path]
+  (let [^File f (io/file path)]
+    (if (.isDirectory f)
+      (let [yaml-f (io/file f "check-fragments.yaml")
+            json-f (io/file f "check-fragments.json")]
+        (cond
+          (.isFile yaml-f) (.getPath yaml-f)
+          (.isFile json-f) (.getPath json-f)
+          :else path))
+      path)))
+
+(defn- load-family-skills-from-dir
+  [root-dir]
+  (if-not (non-blank-string? root-dir)
+    (result/ok {})
+    (let [^File cat-json (io/file root-dir "catalog.json")]
+      (if-not (.isFile cat-json)
+        (result/ok {})
+        (result/let-ok
+         [parsed (json/parse-string (slurp cat-json))]
+         (result/ok (extract-family-skills parsed)))))))
+
+(defn- scan-package-check-fragments
+  [pkg-dir]
+  (let [^File cf-dir (io/file pkg-dir "check-fragments")]
+    (when (.isDirectory cf-dir)
+      (let [children (sort-by #(.getName ^File %) (seq (.listFiles cf-dir)))]
+        (reduce
+         (fn [acc ^File child]
+           (let [cname (.getName child)]
+             (cond
+               (.isDirectory child)
+               (let [yf (io/file child "check-fragments.yaml")
+                     jf (io/file child "check-fragments.json")]
+                 (cond
+                   (.isFile yf) (assoc acc cname (.getPath yf))
+                   (.isFile jf) (assoc acc cname (.getPath jf))
+                   :else acc))
+
+               (str/ends-with? cname ".yaml")
+               (assoc acc (subs cname 0 (- (count cname) 5)) (.getPath child))
+
+               (str/ends-with? cname ".json")
+               (assoc acc (subs cname 0 (- (count cname) 5)) (.getPath child))
+
+               :else acc)))
+         {}
+         children)))))
+
+(defn expand-catalog-path
+  "Expand a single catalog file or package directory path using optional `skills-manifest`."
+  [path skills-manifest]
+  (let [^File f (io/file path)]
+    (if-let [by-skill (when (.isDirectory f)
+                        (scan-package-check-fragments path))]
+      (result/let-ok
+       [family-skills (load-family-skills-from-dir path)]
+       (result/ok (mapv resolve-catalog-entry-path
+                        (select-skill-catalog-paths by-skill skills-manifest family-skills))))
+      (result/ok [(resolve-catalog-entry-path path)]))))
+
+(defn expand-catalog-descriptor
+  "Expand one catalog descriptor map (`single`, `by_skill`, or `package`) into
+  a deterministic vector of catalog file paths."
+  [descriptor skills-manifest]
+  (if-not (map? descriptor)
+    (result/err :catalog/invalid-input "Catalog descriptor must be a map")
+    (case (get descriptor "kind")
+      "single"
+      (let [p (get descriptor "path")]
+        (if (non-blank-string? p)
+          (result/ok [(resolve-catalog-entry-path p)])
+          (result/err :catalog/invalid-input "Single catalog descriptor requires non-empty path")))
+
+      "by_skill"
+      (let [by-skill (get descriptor "by_skill")
+            pkg-root (get descriptor "package_root")]
+        (if-not (map? by-skill)
+          (result/err :catalog/invalid-input "by_skill catalog descriptor requires a map")
+          (result/let-ok
+           [family-skills (load-family-skills-from-dir pkg-root)]
+           (result/ok (mapv resolve-catalog-entry-path
+                            (select-skill-catalog-paths by-skill skills-manifest family-skills))))))
+
+      "package"
+      (let [p (get descriptor "path")]
+        (if (non-blank-string? p)
+          (expand-catalog-path p skills-manifest)
+          (result/err :catalog/invalid-input "Package catalog descriptor requires non-empty path")))
+
+      (result/err :catalog/invalid-input
+                  (str "Unsupported catalog descriptor kind: '" (get descriptor "kind") "'")))))
+
+(defn expand-catalogs-manifest-file
+  "Read a JSON catalog descriptor manifest and expand all entries deterministically
+  using optional parsed `skills-manifest`."
+  [manifest-path skills-manifest]
+  (let [^File f (io/file manifest-path)]
+    (cond
+      (not (.exists f))
+      (result/err :catalog/file-not-found (str "Catalogs manifest not found: " manifest-path))
+
+      (not (.isFile f))
+      (result/err :catalog/invalid-input (str "Catalogs manifest path is not a regular file: " manifest-path))
+
+      :else
+      (result/let-ok
+       [parsed (json/parse-string (slurp f))
+        _ (if (sequential? parsed)
+            (result/ok parsed)
+            (result/err :catalog/invalid-input "Catalogs manifest root must be a JSON array"))
+        expanded (result/collect
+                  (map-indexed
+                   (fn [idx desc]
+                     (result/map-error-path (expand-catalog-descriptor desc skills-manifest) [idx]))
+                   parsed))]
+       (result/ok (vec (apply concat expanded)))))))

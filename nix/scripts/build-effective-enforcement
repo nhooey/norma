@@ -1,6 +1,6 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # shellcheck disable=SC2154
-set -euo pipefail
+set -eu
 
 work_root="${TMPDIR:-/tmp}/norma-effective-enforcement.$$"
 trap 'rm -rf "${work_root}"' EXIT
@@ -12,33 +12,16 @@ mkdir -p "${HOME}" "${work_repo}"
 cp -R "${normaRepoRoot}/." "${work_repo}/"
 chmod -R u+w "${work_repo}"
 
-args=(
-  resolve
-  --policy "${normaPolicy}"
-  --repo "${work_repo}"
-  --out "${normaOutDir}"
-  --format yaml
-)
-
-if [[ -n "${normaHarnessSpecs:-}" ]]; then
-  args+=(--harness-specs "${normaHarnessSpecs}")
+if [ "${normaEphemeral:-0}" = "1" ]; then
+  rm -rf "${work_repo:?}/${normaOutDir}"
 fi
 
-if [[ -n "${normaCatalogsFile:-}" && -f "${normaCatalogsFile}" ]]; then
-  while IFS= read -r entry || [[ -n "${entry}" ]]; do
-    [[ -z "${entry}" ]] && continue
-    if [[ -d "${entry}" ]]; then
-      if [[ -f "${entry}/check-fragments.yaml" ]]; then
-        entry="${entry}/check-fragments.yaml"
-      elif [[ -f "${entry}/check-fragments.json" ]]; then
-        entry="${entry}/check-fragments.json"
-      fi
-    fi
-    args+=(--catalog "${entry}")
-  done < "${normaCatalogsFile}"
-fi
+set -- resolve --policy "${normaPolicy}" --repo "${work_repo}" --out "${normaOutDir}" --format yaml
+[ -n "${normaHarnessSpecs:-}" ] && set -- "$@" --harness-specs "${normaHarnessSpecs}"
+[ -n "${normaCatalogsManifest:-}" ] && set -- "$@" --catalogs-manifest "${normaCatalogsManifest}"
+[ -n "${normaSkillsManifest:-}" ] && set -- "$@" --skills-manifest "${normaSkillsManifest}"
 
-"${normaBin}" "${args[@]}" > /dev/null
+"${normaBin}" "$@" > /dev/null
 
 mkdir -p "${out}"
 cp "${work_repo}/${normaOutDir}/effective-enforcement.yaml" "${out}/effective-enforcement.yaml"

@@ -18,23 +18,42 @@
     let
       cfg = config.norma;
 
-      resolveCatalogEntry =
+      resolveCatalogDescriptor =
         entry:
-        if builtins.isAttrs entry && entry ? passthru && entry.passthru ? checkFragments then
-          "${entry.passthru.checkFragments}"
+        if builtins.isAttrs entry && entry ? passthru && entry.passthru ? checkFragmentsBySkill then
+          {
+            kind = "by_skill";
+            package_root = "${entry}";
+            by_skill = lib.mapAttrs (_: p: "${p}") entry.passthru.checkFragmentsBySkill;
+          }
+        else if builtins.isAttrs entry && entry ? passthru && entry.passthru ? checkFragments then
+          {
+            kind = "single";
+            path = "${entry.passthru.checkFragments}";
+          }
+        else if builtins.isAttrs entry then
+          {
+            kind = "package";
+            path = "${entry}";
+          }
         else
-          "${entry}";
+          {
+            kind = "single";
+            path = "${entry}";
+          };
 
-      resolvedCatalogs = map resolveCatalogEntry cfg.catalogs;
+      catalogDescriptors = map resolveCatalogDescriptor cfg.catalogs;
 
-      catalogsFile = pkgs.writeText "norma-catalogs.txt" (lib.concatStringsSep "\n" resolvedCatalogs);
+      catalogsManifest = pkgs.writeText "norma-catalogs.json" (builtins.toJSON catalogDescriptors);
 
       commonEnv = {
         normaBin = "${cfg.package}/bin/norma";
         normaPolicy = "${cfg.policyFile}";
         normaRepoRoot = "${cfg.repoRoot}";
         normaOutDir = cfg.outDir;
-        normaCatalogsFile = catalogsFile;
+        normaCatalogsManifest = catalogsManifest;
+        normaSkillsManifest = if cfg.skillsManifest != null then "${cfg.skillsManifest}" else "";
+        normaEphemeral = if cfg.ephemeral then "1" else "0";
         normaHarnessSpecs = if cfg.harnessSpecs != null then "${cfg.harnessSpecs}" else "";
       };
 
@@ -80,7 +99,19 @@
             lib.types.either lib.types.path (lib.types.either lib.types.str lib.types.package)
           );
           default = [ ];
-          description = "Check-fragments catalogs (file paths, relative strings, packages, or derivations with passthru.checkFragments).";
+          description = "Check-fragments catalogs (file paths, relative strings, packages, or derivations with passthru.checkFragments, passthru.checkFragmentsBySkill, or catalog.json + check-fragments/).";
+        };
+
+        skillsManifest = lib.mkOption {
+          type = lib.types.nullOr lib.types.path;
+          default = null;
+          description = "Optional path to .agents/skills.yaml used to filter plural checkFragmentsBySkill and catalog.json-backed skill catalogs to active skills and expanded families.";
+        };
+
+        ephemeral = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = "When true, disable tracked .norma/ drift checking and run norma resolve + norma run --stage nix-check hermetically in $TMPDIR/.norma with zero committed .norma/ directory required.";
         };
 
         harnessSpecs = lib.mkOption {
@@ -207,7 +238,7 @@
           norma.astGrepConfigPath = "${cfg.repoRoot}/${cfg.outDir}/stages/${cfg.astGrepStage}/sgconfig.yml";
 
           checks =
-            lib.optionalAttrs cfg.driftCheck.enable {
+            lib.optionalAttrs (cfg.driftCheck.enable && !cfg.ephemeral) {
               ${cfg.driftCheck.name} = pkgs.runCommand cfg.driftCheck.name commonEnv (
                 builtins.readFile ./scripts/run-norma-drift
               );

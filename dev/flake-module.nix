@@ -197,6 +197,28 @@
           nixCheck = flakeModuleEval.norma-nix-check;
           effectiveEnforcement = flakeModuleEval.norma-effective-enforcement;
           astGrepConfigPath = flakeModuleEval.astGrepPath;
+          inherit (flakeModuleEval)
+            pluralNixCheck
+            pluralEffectiveEnforcement
+            catalogDirNixCheck
+            catalogDirEffectiveEnforcement
+            ;
+          normaBin = "${config.packages.default}/bin/norma";
+          harnessSpecs = inputs.agent-harness-specs.packages.${system}.registry;
+          failFixture = ../test/nix/fixture-ephemeral-fail;
+          failCatalogsManifest = pkgs.writeText "fail-catalogs.json" (
+            builtins.toJSON [
+              {
+                kind = "single";
+                path = "${../test/nix/fixture-skills/catalog/skill-c.yaml}";
+              }
+            ]
+          );
+          runNormaNixCheck = ../nix/scripts/run-norma-nix-check;
+          nativeBuildInputs = [
+            pkgs.ast-grep
+            pkgs.rumdl
+          ];
         } (builtins.readFile ../tools/check-flake-module);
       }
       // lib.optionalAttrs supportsGraal {
