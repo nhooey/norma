@@ -1,11 +1,9 @@
 (ns norma.defaults
-  "Shipped defaults loader, layered configuration merger, and provenance engine.
+  "Shipped defaults loader, closed Malli config validator, and untrusted-command firewall.
 
   Reads `resources/norma/defaults.yaml` from the classpath with zero code fallbacks,
-  enforces the untrusted-command firewall on repository and estate layers, merges
-  sparse layers in strict precedence order (`shipped -> estate -> repo -> user -> env -> flags`),
-  tracks per-key provenance (`{:value :layer :source}`), and validates the merged
-  configuration against a closed Malli schema with quoted nearest-key diagnostics."
+  enforces the untrusted-command firewall on repository and estate layers, and validates
+  configuration maps against a closed Malli schema with quoted nearest-key diagnostics."
   (:require
    [clojure.java.io :as io]
    [clojure.string :as str]
@@ -23,9 +21,6 @@
 (def layer-order
   "Strict configuration precedence order from lowest (`:shipped`) to highest (`:flags`)."
   [:shipped :estate :repo :user :env :flags])
-
-(def ^:private layer-rank
-  (into {} (map-indexed (fn [idx layer] [layer idx]) layer-order)))
 
 (def untrusted-layers
   "Policy layers where executable command declarations are strictly forbidden."
@@ -277,134 +272,6 @@
     (result/ok data)))
 
 ;; ---------------------------------------------------------------------------
-;; Sparse layer key validation (catches unknown keys even when explicitly nulled)
-;; ---------------------------------------------------------------------------
-
-(defn- check-sparse-keys
-  [schema data path layer source]
-  (if (nil? data)
-    []
-    (case (m/type schema)
-      :map
-      (if-not (map? data)
-        []
-        (let [child-map (into {} (map (fn [[k _ s]] [k s]) (m/children schema)))
-              allowed (keys child-map)]
-          (reduce-kv
-           (fn [errs k v]
-             (let [ks (key->string k)
-                   child-path (conj path ks)]
-               (if-let [child-schema (get child-map k)]
-                 (into errs (check-sparse-keys child-schema v child-path layer source))
-                 (conj errs
-                       (result/error
-                        {:code :defaults/unknown-key
-                         :message (str "Unknown key '" ks "'"
-                                       (suggestion-suffix ks allowed))
-                         :path child-path
-                         :layer layer
-                         :source source})))))
-           []
-           data)))
-
-      :map-of
-      (if-not (map? data)
-        []
-        (let [[key-schema val-schema] (m/children schema)]
-          (reduce-kv
-           (fn [errs k v]
-             (let [ks (key->string k)
-                   child-path (conj path ks)]
-               (if (m/validate key-schema k)
-                 (into errs (check-sparse-keys val-schema v child-path layer source))
-                 (conj errs
-                       (result/error
-                        {:code :defaults/invalid-alias
-                         :message (str "Invalid alias '" ks "': "
-                                       (or (:error/message (m/properties key-schema))
-                                           "does not match alias pattern"))
-                         :path child-path
-                         :layer layer
-                         :source source})))))
-           []
-           data)))
-
-      [])))
-
-;; ---------------------------------------------------------------------------
-;; Layer normalization, recursive merge, and provenance tracking
-;; ---------------------------------------------------------------------------
-
-(defn- validate-layer-descriptor
-  [layer-desc idx]
-  (let [{:keys [layer source data]} layer-desc]
-    (cond
-      (not (map? layer-desc))
-      (result/err :defaults/invalid-layer
-                  "Layer descriptor must be a map with :layer, :source, and :data"
-                  [idx])
-
-      (not (contains? layer-rank layer))
-      (let [layer-str (key->string layer)
-            valid-names (map name layer-order)]
-        (result/err :defaults/unknown-layer
-                    (str "Unknown configuration layer '" layer-str "'"
-                         (suggestion-suffix layer-str valid-names))
-                    [idx]))
-
-      (not (map? data))
-      (result/err :defaults/invalid-layer-data
-                  (str "Configuration data for layer '" (name layer)
-                       "' (" (or source (name layer)) ") must be a map")
-                  [idx])
-
-      :else
-      (result/ok {:layer layer
-                  :source (or source (name layer))
-                  :data data
-                  :order idx}))))
-
-(defn- prov-leaf
-  [value layer source unset?]
-  (cond-> {:value value
-           :layer layer
-           :source source}
-    unset? (assoc :unset? true)))
-
-(defn- merge-node
-  [base-val base-prov over-val layer source]
-  (cond
-    ;; Explicit null unsets a value or named definition.
-    (nil? over-val)
-    [::unset (prov-leaf nil layer source true)]
-
-    ;; Maps merge recursively; untouched sibling keys keep their earlier provenance.
-    (and (map? base-val) (map? over-val))
-    (reduce-kv
-     (fn [[acc-val acc-prov] k ov]
-       (let [bv (get acc-val k)
-             bp (get acc-prov k)
-             [mv mp] (merge-node bv bp ov layer source)]
-         (if (= mv ::unset)
-           [(dissoc acc-val k) (assoc acc-prov k mp)]
-           [(assoc acc-val k mv) (assoc acc-prov k mp)])))
-     [base-val (if (map? base-prov) base-prov {})]
-     over-val)
-
-    ;; New map overriding a missing or non-map base: strip nil entries and record provenance.
-    (map? over-val)
-    (let [[mv mp] (merge-node {} {} over-val layer source)]
-      [mv mp])
-
-    ;; Lists and scalars replace whole.
-    :else
-    [over-val (prov-leaf over-val layer source false)]))
-
-(defn- apply-layer
-  [[acc-val acc-prov] {:keys [layer source data]}]
-  (merge-node acc-val acc-prov data layer source))
-
-;; ---------------------------------------------------------------------------
 ;; Closed schema & cross-reference alias validation
 ;; ---------------------------------------------------------------------------
 
@@ -519,77 +386,3 @@
   (result/let-ok [raw (load-shipped-defaults-raw)
                   valid (validate-config raw)]
                  (result/ok valid)))
-
-(defn provenance-at
-  "Return the provenance entry `{:value :layer :source}` at `path` (vector of string keys)."
-  [provenance path]
-  (get-in provenance (vec path)))
-
-(defn- prov-leaf?
-  [node]
-  (and (map? node)
-       (contains? node :layer)
-       (contains? node :source)
-       (contains? node :value)))
-
-(defn flatten-provenance
-  "Flatten a provenance tree into a sorted vector of `{:path :value :layer :source}` entries."
-  [provenance]
-  (letfn [(walk [node path]
-            (cond
-              (prov-leaf? node)
-              [(assoc node :path path)]
-
-              (map? node)
-              (into []
-                    (mapcat (fn [[k v]]
-                              (walk v (conj path (key->string k))))
-                            (sort-by (comp key->string key) node)))
-
-              :else []))]
-    (walk provenance [])))
-
-(defn merge-layers
-  "Merge `base-layer` and `override-layers` in strict `layer-order` with provenance tracking.
-
-  Each layer descriptor is a map `{:layer <kw> :source <string> :data <map>}` where
-  `:layer` is one of `[:shipped :estate :repo :user :env :flags]`.
-
-  Enforces:
-  - Untrusted-command firewall on `:estate` and `:repo` layers.
-  - Closed-map unknown-key and alias checks across all layers.
-  - Recursive map merge, whole-list replacement, and explicit `nil` unsetting.
-  - Closed Malli schema and cross-reference alias validation on the merged config."
-  [base-layer override-layers]
-  (let [all-inputs (into [base-layer] override-layers)]
-    (result/let-ok
-     [validated-layers (result/collect
-                        (map-indexed (fn [idx l] (validate-layer-descriptor l idx))
-                                     all-inputs))
-      sorted-layers (result/ok
-                     (vec (sort-by (fn [{:keys [layer order]}]
-                                     [(get layer-rank layer) order])
-                                   validated-layers)))
-      _ (result/collect (map check-untrusted-commands sorted-layers))
-      sparse-errs (result/ok
-                   (vec (mapcat (fn [{:keys [layer source data]}]
-                                  (check-sparse-keys compiled-config-schema data [] layer source))
-                                sorted-layers)))
-      _ (if (seq sparse-errs)
-          (result/errors sparse-errs)
-          (result/ok nil))
-      [merged prov] (result/ok (reduce apply-layer [{} {}] sorted-layers))
-      valid-config (validate-config merged)]
-     (result/ok {:config valid-config
-                 :provenance prov}))))
-
-(defn resolve-config
-  "Load shipped defaults from `resources/norma/defaults.yaml` and merge `override-layers`."
-  ([]
-   (resolve-config []))
-  ([override-layers]
-   (result/let-ok [shipped (load-shipped-defaults-raw)]
-                  (merge-layers {:layer :shipped
-                                 :source (str "resources/" defaults-resource-path)
-                                 :data shipped}
-                                override-layers))))

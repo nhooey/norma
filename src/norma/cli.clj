@@ -3,8 +3,8 @@
 
   Separates pure-ish `run-cli` (returning `{:exit int :stdout str :stderr str}`)
   from the thin `-main` entrypoint so every subcommand, exit code, and wire
-  protocol can be tested deterministically in-process as well as across JVM,
-  Leyden, and GraalVM native-image binaries."
+  protocol can be tested deterministically in-process as well as across JVM
+  and GraalVM native-image binaries."
   (:require
    [babashka.cli :as cli]
    [babashka.fs :as fs]
@@ -24,7 +24,8 @@
    [norma.schema.json-schema :as json-schema]
    [norma.shell.io :as sio]
    [norma.shell.runner :as runner]
-   [norma.wiring :as wiring]))
+   [norma.wiring :as wiring])
+  (:gen-class))
 
 (set! *warn-on-reflection* true)
 
@@ -51,7 +52,7 @@
        "  check          Check .norma/ for drift without mutating disk\n"
        "  run            Execute one lifecycle stage from .norma/check-plan.yaml\n"
        "  verify         Validate policy, catalogs, .norma/ drift, and wiring\n"
-       "  config show    Show resolved configuration or shipped --defaults\n"
+       "  config show    Show shipped configuration --defaults\n"
        "  schema export  Export offline Draft 2020-12 JSON Schemas to --out <dir>\n"
        "  targets list   List registered built-in target composers\n\n"
        "Global options:\n"
@@ -238,7 +239,7 @@
 
 (defn- resolve-pipeline
   "Load policy, catalogs, capability registry, and optional observed wiring, then run
-  `norma.resolve/resolve-policy`."
+  `norma.resolve/resolve-placements` once and project `effective-enforcement`."
   [opts env]
   (let [repo-dir (or (:repo opts) ".")]
     (result/let-ok
@@ -248,17 +249,15 @@
       observed-configs (if (fs/directory? (fs/path repo-dir))
                          (wiring/read-observed-configs repo-dir {:registry registry :policy policy})
                          (result/ok {}))
-      pre-res (resolve/resolve-policy {:catalog cat
-                                       :policy policy
-                                       :registry registry})
+      placements (resolve/resolve-placements {:catalog cat
+                                              :policy policy
+                                              :registry registry})
       audit-res (wiring/audit-wiring {:observed-files observed-configs
                                       :policy policy
-                                      :check-plan (:check-plan pre-res)
+                                      :check-plan (:check-plan placements)
                                       :registry registry})
-      final-res (resolve/resolve-policy {:catalog cat
-                                         :policy policy
-                                         :registry registry
-                                         :observed-wiring (:observed-wiring audit-res)})]
+      final-res (result/ok (resolve/build-effective-enforcement placements
+                                                                (:observed-wiring audit-res)))]
      (result/ok {:repo-dir repo-dir
                  :policy policy
                  :catalog cat
@@ -325,29 +324,34 @@
        :stderr ""}
       (err-response res))))
 
+(defn- evaluate-repo-drift
+  [repo-dir resolution out-dir]
+  (result/let-ok
+   [composed (compose/compose-resolution resolution {:out-dir out-dir})
+    artifact-fmt (result/ok
+                  (if (fs/regular-file? (fs/path repo-dir out-dir "check-plan.json"))
+                    "json"
+                    "yaml"))
+    desired (reconcile/build-desired-state
+             {:out-dir out-dir
+              :format artifact-fmt
+              :check-plan (:check-plan resolution)
+              :effective-enforcement (:effective-enforcement resolution)
+              :staged-files (:files composed)
+              :root-projections (:root-projections composed)})
+    observed (reconcile/read-observed-state
+              repo-dir
+              {:out-dir out-dir
+               :root-projection-paths (keys (:root-projections desired))})]
+   (reconcile/check-drift desired observed {:out-dir out-dir})))
+
 (defn- cmd-check
   [{:keys [opts]} env]
   (let [out-dir (reconcile/normalize-out-dir (or (:dir opts) ".norma"))
         fmt (normalize-format (:format opts) "human")
         res (result/let-ok
              [{:keys [repo-dir resolution]} (resolve-pipeline opts env)
-              composed (compose/compose-resolution resolution {:out-dir out-dir})
-              artifact-fmt (result/ok
-                            (if (fs/regular-file? (fs/path repo-dir out-dir "check-plan.json"))
-                              "json"
-                              "yaml"))
-              desired (reconcile/build-desired-state
-                       {:out-dir out-dir
-                        :format artifact-fmt
-                        :check-plan (:check-plan resolution)
-                        :effective-enforcement (:effective-enforcement resolution)
-                        :staged-files (:files composed)
-                        :root-projections (:root-projections composed)})
-              observed (reconcile/read-observed-state
-                        repo-dir
-                        {:out-dir out-dir
-                         :root-projection-paths (keys (:root-projections desired))})
-              drift (reconcile/check-drift desired observed {:out-dir out-dir})
+              drift (evaluate-repo-drift repo-dir resolution out-dir)
               rendered (report/render (report/build-diff-ir (:diff drift)) fmt)]
              (result/ok {:exit (:exit-code drift)
                          :stdout rendered}))]
@@ -363,40 +367,24 @@
         fmt (normalize-format (:format opts) "human")
         res (result/let-ok
              [{:keys [repo-dir resolution audit]} (resolve-pipeline opts env)
-              composed (compose/compose-resolution resolution {:out-dir out-dir})
-              artifact-fmt (result/ok
-                            (if (fs/regular-file? (fs/path repo-dir out-dir "check-plan.json"))
-                              "json"
-                              "yaml"))
-              desired (reconcile/build-desired-state
-                       {:out-dir out-dir
-                        :format artifact-fmt
-                        :check-plan (:check-plan resolution)
-                        :effective-enforcement (:effective-enforcement resolution)
-                        :staged-files (:files composed)
-                        :root-projections (:root-projections composed)})
-              observed (reconcile/read-observed-state
-                        repo-dir
-                        {:out-dir out-dir
-                         :root-projection-paths (keys (:root-projections desired))})
-              drift (reconcile/check-drift desired observed {:out-dir out-dir})
-              diff-out (report/render (report/build-diff-ir (:diff drift)) fmt)
-              wiring-out (report/render (report/build-audit-wiring-ir audit) fmt)]
-             (let [ok? (and (not (:drift? drift)) (:all_verified? audit))
-                   combined (case fmt
-                              "json" (:value (json/emit-string
-                                              {"ok" ok?
-                                               "drift" (:drift? drift)
-                                               "all_verified" (:all_verified? audit)
-                                               "diff" (report/build-diff-ir (:diff drift))
-                                               "wiring" (report/build-audit-wiring-ir audit)}))
-                              "yaml" (:value (yaml/emit-string
-                                              {"ok" ok?
-                                               "drift" (:drift? drift)
-                                               "all_verified" (:all_verified? audit)}))
-                              (str diff-out "\n" wiring-out))]
-               (result/ok {:exit (if ok? 0 1)
-                           :stdout combined})))]
+              drift (evaluate-repo-drift repo-dir resolution out-dir)
+              diff-ir (result/ok (report/build-diff-ir (:diff drift)))
+              wiring-ir (result/ok (report/build-audit-wiring-ir audit))
+              ok? (result/ok (and (not (:drift? drift)) (:all_verified? audit)))
+              combined (let [payload {"ok" ok?
+                                      "drift" (:drift? drift)
+                                      "all_verified" (:all_verified? audit)
+                                      "diff" diff-ir
+                                      "wiring" wiring-ir}]
+                         (case fmt
+                           "json" (json/emit-string payload)
+                           "yaml" (yaml/emit-string payload)
+                           (result/let-ok
+                            [diff-out (report/render diff-ir fmt)
+                             wiring-out (report/render wiring-ir fmt)]
+                            (result/ok (str diff-out "\n" wiring-out)))))]
+             (result/ok {:exit (if ok? 0 1)
+                         :stdout combined}))]
     (if (result/ok? res)
       {:exit (:exit (:value res))
        :stdout (:stdout (:value res))
@@ -412,8 +400,6 @@
      (if-not (map? parsed)
        (result/err :cli/invalid-stdin "Hook stdin payload must be a JSON object")
        (let [tool-input (or (get parsed "tool_input") (get parsed "input") {})
-             cmd (or (get parsed "command")
-                     (when (map? tool-input) (get tool-input "command")))
              file-from-input (when (map? tool-input)
                                (or (get tool-input "file_path")
                                    (get tool-input "path")))
@@ -423,7 +409,6 @@
                      :else nil)]
          (result/ok (cond-> {}
                       (string? (get parsed "stage")) (assoc :stage (get parsed "stage"))
-                      (string? cmd) (assoc :command cmd)
                       (seq files) (assoc :files files)
                       (integer? (get parsed "veto_count")) (assoc :veto-count (long (get parsed "veto_count"))))))))))
 
@@ -457,7 +442,6 @@
                         (result/err :runner/missing-stage "Missing required option --stage <stage>")))
               files (let [cli-files (normalize-files-opt (:files opts))]
                       (result/ok (if (seq cli-files) cli-files (or (:files stdin-fields) []))))
-              command (result/ok (or (:command opts) (:command stdin-fields)))
               veto-count (result/ok (or (:veto-count opts) (:veto-count stdin-fields)))
               stage-ir (runner/run-stage!
                         (cond-> {:stage stage
@@ -465,7 +449,6 @@
                                  :repo-dir repo-dir
                                  :files files
                                  :changed-from (:changed-from opts)
-                                 :command command
                                  :veto-count veto-count
                                  :runners-config (:runners-config opts)
                                  :env (or env {})}
@@ -496,19 +479,20 @@
 
 (defn- cmd-config-show
   [{:keys [opts]}]
-  (let [fmt (normalize-format (:format opts) "yaml")
-        res (result/let-ok
-             [cfg-res (defaults/resolve-config)
-              ir (result/ok (report/build-config-show-ir (:config cfg-res) (:provenance cfg-res)))
-              rendered (if (= fmt "yaml")
-                         (yaml/emit-string (:config cfg-res))
-                         (if (= fmt "json")
-                           (json/emit-string (:config cfg-res))
-                           (report/render ir fmt)))]
-             (result/ok rendered))]
-    (if (result/ok? res)
-      {:exit 0 :stdout (:value res) :stderr ""}
-      (err-response res))))
+  (let [fmt (normalize-format (:format opts) "yaml")]
+    (if-not (contains? #{"yaml" "json" "human"} fmt)
+      (usage-err (str "Unsupported format '" fmt "' for config show"))
+      (let [res (result/let-ok
+                 [cfg (defaults/load-shipped-defaults)
+                  rendered (case fmt
+                             "yaml" (yaml/emit-string cfg)
+                             "json" (json/emit-string cfg)
+                             "human" (result/map-ok (yaml/emit-string cfg)
+                                                    #(str "norma config:\n" %)))]
+                 (result/ok rendered))]
+        (if (result/ok? res)
+          {:exit 0 :stdout (:value res) :stderr ""}
+          (err-response res))))))
 
 (defn- cmd-schema-export
   [{:keys [opts]}]
@@ -598,8 +582,7 @@
    :format {:desc "Report format (human|yaml|json|sarif|markdown-comment)"}
    :out {:desc "Optional output file for rendered report"}
    :runners-config {:desc "Path to trusted external runners.yaml"}
-   :veto-count {:coerce :long :desc "Current turn-end veto count"}
-   :command {:desc "Shell command string for command-guard"}})
+   :veto-count {:coerce :long :desc "Current turn-end veto count"}})
 
 (def ^:private config-show-spec
   {:defaults {:coerce :boolean :desc "Show shipped defaults"}
@@ -683,16 +666,14 @@
                                (contains? arg-set "--harness-protocol")
                                (some #(or (str/starts-with? % "--harness=")
                                           (str/starts-with? % "--harness-protocol="))
-                                     args)))
-        has-command? (or (contains? arg-set "--command")
-                         (some #(str/starts-with? % "--command=") args))]
+                                     args)))]
     (when harness-mode?
       (try
         (cond
           (pos? (.available System/in))
           (slurp System/in)
 
-          (and (nil? (System/console)) (not has-command?))
+          (nil? (System/console))
           (slurp System/in)
 
           :else nil)

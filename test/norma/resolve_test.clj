@@ -583,3 +583,23 @@
                        (if (= fp "fail_open")
                          (not= strength "deterministic")
                          true)))))
+
+(deftest split-placements-and-effective-enforcement-parity-test
+  (testing "resolve-placements followed by build-effective-enforcement matches resolve-policy exactly"
+    (let [reg @pinned-registry-delay
+          rule (det-rule "split/ruff" "ruff" ["pre-commit" "nix-check"])
+          policy {"schema_version" "1.0"
+                  "targets" {"harnesses" ["claude-code"]
+                             "git_runner" "lefthook"
+                             "forge" "local-nix"}}
+          observed-wiring {"lefthook" {"pre-commit" "verified"}
+                           "local-nix" {"nix-check" "verified"}}
+          base-input {:checks [rule]
+                      :policy policy
+                      :registry reg}
+          placements-res (resolve/resolve-placements base-input)
+          direct-res (resolve/resolve-policy (assoc base-input :observed-wiring observed-wiring))]
+      (is (result/ok? placements-res))
+      (is (result/ok? direct-res))
+      (is (= (:value direct-res)
+             (resolve/build-effective-enforcement (:value placements-res) observed-wiring))))))

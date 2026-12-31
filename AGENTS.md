@@ -4,7 +4,7 @@ Skill-agnostic Clojure and YAML 1.2 check-policy composer that resolves layered 
 
 ## Repository layout
 
-- **Core namespaces (`src/norma/`):** Pure core (`result`, `codec.*`, `defaults`, `schema`, `catalog`, `capabilities`, `resolve`, `compose`, `targets.*`, `reconcile`, `wiring`, `report`) separated from the thin effectful shell (`shell.io`, `shell.runner`, `cli`, `core`).
+- **Core namespaces (`src/norma/`):** Pure core (`result`, `codec.*`, `defaults`, `schema`, `catalog`, `capabilities`, `resolve`, `compose`, `targets.*`, `reconcile`, `wiring`, `report`) separated from the thin effectful shell (`shell.io`, `shell.runner`, `cli`).
 - **Shipped defaults and capabilities (`resources/norma/`):** `defaults.yaml`, `VERSION`, and shipped forge/runner capability snapshots under `resources/norma/capabilities/`.
 - **Flake and module (`flake.nix`, `nix/flake-module.nix`, `dev/`):** Root `flake.nix` exports `packages.<system>.*` and `flakeModules.{default,norma}` while isolating dev-only inputs (`nix-dev-modules`, `devshell`, `treefmt-nix`, `declarative-plans`, `document-skills`) inside `partitions.dev`.
 - **Self-hosting dogfood config (`norma.yaml`, `checks/self.yaml`, `.norma/`):** `norma` manages its own `clj-kondo`, `rumdl`, and `ast-grep` checks across `pre-commit` and `nix-check` via `flakeModules.default` in `dev/flake-module.nix`.

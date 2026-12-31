@@ -3,7 +3,8 @@
    [babashka.fs :as fs]
    [clojure.test :refer [deftest is testing]]
    [norma.reconcile :as reconcile]
-   [norma.result :as result])
+   [norma.result :as result]
+   [norma.shell.io :as sio])
   (:import
    (java.nio.file Files Path)
    (java.nio.file.attribute FileAttribute)))
@@ -116,7 +117,7 @@
             obs1 (:value (reconcile/read-observed-state tmp {:out-dir ".norma"
                                                              :root-projection-paths ["ruff.toml"]}))
             plan1 (:value (reconcile/plan-reconcile desired obs1))
-            apply1 (reconcile/apply-plan! tmp plan1)]
+            apply1 (sio/apply-reconcile-plan-atomic! tmp plan1)]
         (is (result/ok? apply1))
         (is (= 4 (:applied-count (:value apply1))))
         (is (= [".norma/stages/obsolete/stale.toml"] (:deleted (:value apply1))))
@@ -158,13 +159,13 @@
             (is (result/err? res))
             (is (= :reconcile/symlink-escape (-> res :errors first :code)))))
 
-        (testing "apply-plan! fails closed before mutating a symlink target outside root"
+        (testing "apply-reconcile-plan-atomic! fails closed before mutating a symlink target outside root"
           (let [plan {:out-dir ".norma"
                       :apply-actions [{:op :update
                                        :path ".norma/escape.yaml"
                                        :scope :norma
                                        :desired "overwritten\n"}]}
-                res (reconcile/apply-plan! repo-dir plan)]
+                res (sio/apply-reconcile-plan-atomic! repo-dir plan)]
             (is (result/err? res))
             (is (= :reconcile/symlink-escape (-> res :errors first :code)))
             (is (= "top-secret\n" (slurp (fs/file secret-file)))))))

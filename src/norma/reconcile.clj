@@ -14,7 +14,7 @@
    [norma.result :as result])
   (:import
    (java.nio.charset StandardCharsets)
-   (java.nio.file Files LinkOption OpenOption Path)))
+   (java.nio.file Files LinkOption Path)))
 
 (set! *warn-on-reflection* true)
 
@@ -30,9 +30,6 @@
 
 (def ^:private ^"[Ljava.nio.file.LinkOption;" nofollow-options
   (into-array LinkOption [LinkOption/NOFOLLOW_LINKS]))
-
-(def ^:private ^"[Ljava.nio.file.OpenOption;" empty-open-options
-  (make-array OpenOption 0))
 
 ;; ---------------------------------------------------------------------------
 ;; Pure path normalization & strict relative path containment
@@ -323,7 +320,7 @@
        :diff diff-ir}))))
 
 ;; ---------------------------------------------------------------------------
-;; Thin I/O shell: symlink-safe containment, disk reader, and plan applier
+;; Thin I/O shell: symlink-safe containment and disk reader
 ;; ---------------------------------------------------------------------------
 
 (defn- check-no-symlink-escape
@@ -428,74 +425,3 @@
                    (result/ok [clean-p (read-utf8 safe-p)])
                    (result/ok nil)))))]
             (result/ok (into managed-files (keep identity proj-pairs))))))))))
-
-(defn- prune-empty-parents!
-  [^Path managed-root ^Path start-dir]
-  (loop [^Path cur start-dir]
-    (when (and (some? cur)
-               (not= cur managed-root)
-               (fs/starts-with? cur managed-root)
-               (fs/directory? cur)
-               (empty? (fs/list-dir cur)))
-      (Files/deleteIfExists cur)
-      (recur (.getParent cur)))))
-
-(defn apply-plan!
-  "Apply a reconcile plan (from `plan-reconcile` or `diff-state`) to `root-dir`.
-
-  Performs a pre-flight containment check on every action before mutating disk.
-  Refuses to delete any file whose `:scope` is not `:norma` or outside `<out-dir>/`."
-  [root-dir plan]
-  (let [out-dir (normalize-out-dir (:out-dir plan))
-        raw-actions (or (:apply-actions plan)
-                        (remove #(= :unchanged (:op %)) (:actions plan)))]
-    (result/let-ok
-     [managed-root (resolve-contained-path root-dir out-dir)
-      checked-actions
-      (result/collect
-       (for [{:keys [op path scope] :as act} raw-actions]
-         (result/let-ok
-          [target-path (resolve-contained-path root-dir path)
-           _ (if (and (= op :delete)
-                      (or (not= scope :norma)
-                          (not (inside-out-dir? out-dir path))))
-               (result/err :reconcile/forbidden-delete
-                           (str "Refusing to delete unmanaged path outside '" out-dir "/': '" path "'")
-                           [path])
-               (result/ok nil))]
-          (result/ok (assoc act :target-path target-path)))))]
-     (let [outcome
-           (reduce
-            (fn [acc {:keys [op path desired ^Path target-path]}]
-              (case op
-                :create
-                (do
-                  (when-let [parent (.getParent target-path)]
-                    (fs/create-dirs parent))
-                  (Files/write target-path
-                               (.getBytes ^String desired StandardCharsets/UTF_8)
-                               empty-open-options)
-                  (update acc :created conj path))
-
-                :update
-                (do
-                  (when-let [parent (.getParent target-path)]
-                    (fs/create-dirs parent))
-                  (Files/write target-path
-                               (.getBytes ^String desired StandardCharsets/UTF_8)
-                               empty-open-options)
-                  (update acc :updated conj path))
-
-                :delete
-                (do
-                  (Files/deleteIfExists target-path)
-                  (prune-empty-parents! managed-root (.getParent target-path))
-                  (update acc :deleted conj path))
-
-                acc))
-            {:created [] :updated [] :deleted []}
-            checked-actions)]
-       (result/ok (assoc outcome
-                         :applied-count (+ (count (:created outcome))
-                                           (count (:updated outcome))
-                                           (count (:deleted outcome)))))))))

@@ -3,9 +3,12 @@
    [babashka.fs :as fs]
    [clojure.test :refer [deftest is testing]]
    [norma.capabilities :as caps]
+   [norma.codec.json :as json]
    [norma.codec.yaml :as yaml]
    [norma.result :as result]
-   [norma.schema :as schema]))
+   [norma.schema :as schema])
+  (:import
+   (java.nio.file Path)))
 
 (set! *warn-on-reflection* true)
 
@@ -40,9 +43,9 @@
       (is (result/ok? res))
       (let [reg (:value res)]
         (is (= ["forgejo" "github" "gitlab" "local-nix"]
-               (caps/list-snapshots reg "forge")))
+               (vec (sort (keys (get-in reg [:snapshots "forge"]))))))
         (is (= ["hk" "lefthook" "native_git" "prek"]
-               (caps/list-snapshots reg "git_runner")))))))
+               (vec (sort (keys (get-in reg [:snapshots "git_runner"]))))))))))
 
 (deftest forge-and-runner-tier-differences-test
   (let [reg (:value (caps/load-registry))]
@@ -50,12 +53,12 @@
       (is (= "enterprise" (get (caps/get-snapshot reg "forge" "github") "tier")))
       (is (true? (caps/capability reg "forge" "github" "merge_queue")))
       (is (true? (caps/capability reg "forge" "github" "sarif_upload")))
-      (is (empty? (caps/snapshot-gaps reg "forge" "github")))
+      (is (empty? (get (caps/get-snapshot reg "forge" "github") "gaps")))
 
       (is (false? (caps/capability reg "forge" "forgejo" "merge_queue")))
       (is (false? (caps/capability reg "forge" "forgejo" "sarif_upload")))
       (is (= #{"forge.no_merge_queue" "forge.no_sarif_upload"}
-             (set (map #(get % "code") (caps/snapshot-gaps reg "forge" "forgejo"))))))
+             (set (map #(get % "code") (get (caps/get-snapshot reg "forge" "forgejo") "gaps"))))))
 
     (testing "local-nix models hermetic offline nix-check without bypass surfaces"
       (is (true? (caps/capability reg "forge" "local-nix" "hermetic_nix_check")))
@@ -72,7 +75,7 @@
       (is (some (fn [g]
                   (and (= "git_runner.lefthook_install_shadows_global_hooks" (get g "code"))
                        (= "high" (get g "severity"))))
-                (caps/snapshot-gaps reg "git_runner" "lefthook"))))))
+                (get (caps/get-snapshot reg "git_runner" "lefthook") "gaps"))))))
 
 (deftest external-forge-specs-override-test
   (testing "external --forge-specs dir overrides shipped snapshots and loads JSON + YAML uniformly"
@@ -118,20 +121,57 @@
           (is (= ["tool.file_write"] (:combined_tools edit-low))))
         (is (= "unsupported"
                (get (caps/sandbox-capability reg "mock-harness" "sandbox.os_exec")
-                    "verification_status")))
-        (let [pkg (caps/plugin-packaging reg "mock-harness")]
-          (is (= "unverified" (get-in pkg [:readonly_store :verification_status])))
-          (is (= "partial" (get-in pkg [:symlink_tolerance :verification_status])))
-          (is (= "verified" (get-in pkg [:hook_file_path :verification_status])))
-          (is (= "hooks.json" (get-in pkg [:hook_file_path :value])))))
+                    "verification_status"))))
 
-      (testing "preserves lifecycle gaps severity and active bypass surfaces"
-        (let [gaps (caps/lifecycle-gaps reg "mock-harness")]
+      (testing "preserves lifecycle gaps and active bypass surfaces on projected snapshot"
+        (let [gaps (get (caps/get-snapshot reg "harness" "mock-harness") "gaps")]
           (is (= 1 (count gaps)))
           (is (= "no_stop_veto" (get (first gaps) "code")))
           (is (= "high" (get (first gaps) "severity"))))
         (is (= ["compound_shell_command"]
                (caps/snapshot-bypass-surfaces reg "harness" "mock-harness")))))))
+
+(defn- build-compiled-registry-json
+  "Compile a loaded `norma.capabilities/load-harness-specs` map into the exact
+  `agent-harness-specs` `registry.json` schema."
+  [loaded]
+  {"schema_version" 1
+   "canonical" (assoc (:canonical loaded) "index" (:index loaded))
+   "harnesses" (into (sorted-map)
+                     (map (fn [[hid {:keys [meta domains]}]]
+                            [hid (assoc domains "meta" meta)]))
+                     (:harnesses loaded))
+   "experiments" {}})
+
+(deftest compiled-registry-json-parity-test
+  (testing "loading compiled registry.json and dist/registry.json matches YAML tree exactly"
+    (let [yaml-res (caps/load-harness-specs mini-registry-dir)]
+      (is (result/ok? yaml-res))
+      (let [yaml-specs (:value yaml-res)
+            compiled-json (:value (json/emit-string (build-compiled-registry-json yaml-specs)))]
+        (doseq [rel-target ["registry.json" "dist/registry.json"]]
+          (let [^Path tmp (fs/create-temp-dir {:prefix "norma-caps-json-"})]
+            (try
+              (let [target-path (fs/path tmp rel-target)]
+                (fs/create-dirs (fs/parent target-path))
+                (spit (fs/file target-path) compiled-json)
+                (let [json-res (caps/load-harness-specs (str tmp))]
+                  (is (result/ok? json-res) (str rel-target ": " (:errors json-res)))
+                  (is (= (dissoc yaml-specs :source)
+                         (dissoc (:value json-res) :source))
+                      (str "Parity mismatch for " rel-target))))
+              (finally
+                (fs/delete-tree tmp))))))))
+
+  (testing "malformed registry.json returns structured error envelope"
+    (let [^Path tmp (fs/create-temp-dir {:prefix "norma-caps-bad-json-"})]
+      (try
+        (spit (fs/file tmp "registry.json") "{\"canonical\": {}}\n")
+        (let [res (caps/load-harness-specs (str tmp))]
+          (is (result/err? res))
+          (is (= :capabilities/invalid-index (:code (first (:errors res))))))
+        (finally
+          (fs/delete-tree tmp))))))
 
 (deftest error-handling-test
   (testing "missing directories return structured error envelopes"
@@ -165,13 +205,7 @@
                     "forge_policy"
                     "skill_prose"]
                    (mapv #(get % "id") (caps/fallback-layers reg))))
-            (is (= #{"deterministic" "bypassable" "advisory"}
-                   (set (keys (caps/determinism-classes reg)))))
-            (is (contains? (caps/latency-classes reg) "syscall"))
-            (is (contains? (caps/portable-baseline reg) "baseline.pre_tool_use"))
-            (is (contains? (caps/canonical-traits reg) "trait:stop_veto"))
-            (is (contains? (caps/argument-slots reg) "command"))
-            (is (contains? (caps/argument-slots reg) "patch")))
+            (is (contains? (caps/canonical-tools reg) "tool.shell")))
 
           (testing "exact lowering for tool.shell, tool.file_write, and tool.file_edit across all 5 harnesses"
             (let [expected
@@ -252,20 +286,26 @@
             (is (= ["compound_shell_command" "hook_trust_bypass" "subagent_inheritance"]
                    (caps/snapshot-bypass-surfaces reg "harness" "opencode"))))
 
-          (testing "discovery, plugins packaging, observability, and unverified status preservation"
+          (testing "discovery, observability, and snapshot validation across all 5 harnesses"
             (doseq [h (caps/list-harnesses reg)]
               (is (map? (caps/discovery reg h)) (str h " discovery"))
               (is (map? (caps/observability reg h)) (str h " observability"))
               (is (result/ok? (schema/validate "capability-snapshot"
                                                (caps/get-snapshot reg "harness" h)))
                   (str h " projected snapshot valid")))
-            ;; Unverified plugin claims stay unverified
-            (is (= "unverified"
-                   (get-in (caps/plugin-packaging reg "grok-build")
-                           [:readonly_store :verification_status])))
-            (is (= "unverified"
-                   (get-in (caps/plugin-packaging reg "opencode")
-                           [:readonly_store :verification_status])))
             (is (= "hooks/hooks.json"
-                   (get-in (caps/plugin-packaging reg "claude-code")
-                           [:hook_file_path :value])))))))))
+                   (caps/capability reg "harness" "claude-code" "hook_file_path"))))
+
+          (testing "compiled registry.json parity against full pinned agent-harness-specs"
+            (let [yaml-specs (:harness-specs reg)
+                  compiled-json (:value (json/emit-string (build-compiled-registry-json yaml-specs)))
+                  ^Path tmp (fs/create-temp-dir {:prefix "norma-pinned-json-"})]
+              (try
+                (spit (fs/file tmp "registry.json") compiled-json)
+                (let [json-reg-res (caps/load-registry {:harness-specs-dir (str tmp)})]
+                  (is (result/ok? json-reg-res) (str (:errors json-reg-res)))
+                  (is (= (dissoc yaml-specs :source)
+                         (dissoc (:harness-specs (:value json-reg-res)) :source)))
+                  (is (= (:snapshots reg) (:snapshots (:value json-reg-res)))))
+                (finally
+                  (fs/delete-tree tmp))))))))))

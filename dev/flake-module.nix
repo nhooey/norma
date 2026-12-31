@@ -189,7 +189,6 @@
         } (builtins.readFile ../tools/check-tests);
 
         conformance-jvm = mkConformanceCheck "jvm" config.packages.norma-jvm;
-        conformance-leyden = mkConformanceCheck "leyden" config.packages.norma-leyden;
 
         flake-module-test = pkgs.runCommand "norma-flake-module-test" {
           driftCheck = flakeModuleEval.norma-drift;
@@ -272,12 +271,6 @@
             help = "Build the base AOT uberjar norma package";
             name = "build-jvm";
           }
-          {
-            category = "build";
-            command = ''nix build .#norma-leyden "$@"'';
-            help = "Build the JDK 25 Project Leyden AOT cache norma package";
-            name = "build-leyden";
-          }
 
           # dev
           {
@@ -288,7 +281,7 @@
           }
           {
             category = "dev";
-            command = ''exec clojure -M -m norma.core "$@"'';
+            command = ''exec clojure -M -m norma.cli "$@"'';
             help = "Run norma CLI directly from source without building a package";
             name = "norma";
           }
@@ -306,8 +299,8 @@
           }
           {
             category = "dev";
-            command = "nix flake update";
-            help = "Update root flake.lock inputs";
+            command = "nix flake update && nix flake update --flake ./dev";
+            help = "Update root and dev flake.lock inputs";
             name = "update-flake";
           }
         ];

@@ -71,10 +71,8 @@
    "info" "info"
    "minor" "low"})
 
-(def ^:private plugin-packaging-keys
-  {:readonly_store "packaging.readonly_store"
-   :symlink_tolerance "packaging.symlink_tolerance"
-   :hook_file_path "packaging.hook_file_path"})
+(def ^:private compiled-registry-candidates
+  ["registry.json" "dist/registry.json"])
 
 (def ^:private supported-snapshot-extensions
   #{"yaml" "yml" "json"})
@@ -252,8 +250,137 @@
       _ (parse-snapshot-data snap (str "harness:" harness-id))]
      (result/ok [harness-id (assoc entry :snapshot snap)]))))
 
+(defn- yaml-stem
+  [rel-path]
+  (let [fname (str (fs/file-name (fs/path rel-path)))]
+    (str/replace fname #"\.(yaml|yml)$" "")))
+
+(defn- find-compiled-registry-json
+  [^Path root-path]
+  (some (fn [rel]
+          (let [p (fs/path root-path rel)]
+            (when (fs/exists? p {:nofollow-links true})
+              [rel p])))
+        compiled-registry-candidates))
+
+(defn- load-harness-specs-from-json
+  [^Path root-path label ^Path json-path]
+  (result/let-ok
+   [doc (result/map-error-path
+         (json/parse-string (slurp (fs/file json-path)))
+         [label])
+    canonical-map (if (and (map? doc) (map? (get doc "canonical")) (map? (get doc "harnesses")))
+                    (result/ok (get doc "canonical"))
+                    (result/err :capabilities/invalid-index
+                                (str label " must define 'canonical' and 'harnesses' maps")
+                                [label]))
+    index-doc (let [idx (get canonical-map "index")]
+                (if (and (map? idx)
+                         (map? (get idx "traits"))
+                         (map? (get idx "domains"))
+                         (map? (get idx "harnesses")))
+                  (result/ok idx)
+                  (result/err :capabilities/invalid-index
+                              (str label " canonical.index must define 'traits', 'domains', and 'harnesses' maps")
+                              [label "canonical" "index"])))
+    traits-doc (let [traits-rel (get-in index-doc ["traits" "canonical"])
+                     traits-key (if (string? traits-rel) (yaml-stem traits-rel) "traits")
+                     t (get canonical-map traits-key)]
+                 (if (map? t)
+                   (result/ok t)
+                   (result/err :capabilities/missing-file
+                               (str "Required canonical traits entry '" traits-key "' not found in " label)
+                               [label "canonical" traits-key])))
+    domains-index (result/ok (get index-doc "domains"))
+    canonical-domain-pairs
+    (result/collect
+     (for [domain-name known-harness-domains
+           :let [canon-rel (get-in domains-index [domain-name "canonical"])]
+           :when (string? canon-rel)]
+       (let [canon-key (yaml-stem canon-rel)
+             canon-doc (get canonical-map canon-key)]
+         (if (map? canon-doc)
+           (result/ok [domain-name canon-doc])
+           (result/err :capabilities/missing-file
+                       (str "Required canonical domain '" canon-key "' not found in " label)
+                       [label "canonical" canon-key])))))
+    harnesses-map (result/ok (get doc "harnesses"))
+    harness-pairs
+    (result/collect
+     (for [[harness-id harness-entry] (sort-by key (get index-doc "harnesses"))]
+       (let [h-doc (get harnesses-map harness-id)
+             meta-rel (get harness-entry "meta")
+             meta-key (if (string? meta-rel) (yaml-stem meta-rel) "meta")
+             meta-doc (when (map? h-doc) (get h-doc meta-key))]
+         (if-not (and (map? h-doc) (map? meta-doc))
+           (result/err :capabilities/missing-file
+                       (str "Required harness entry '" harness-id "' (" meta-key ") not found in " label)
+                       [label "harnesses" harness-id])
+           (result/let-ok
+            [domain-pairs
+             (result/collect
+              (for [domain-name known-harness-domains
+                    :let [leaf-name (get-in domains-index [domain-name "harness_leaf"])]
+                    :when (string? leaf-name)]
+                (let [leaf-key (yaml-stem leaf-name)
+                      leaf-doc (get h-doc leaf-key)]
+                  (if (map? leaf-doc)
+                    (result/ok [domain-name leaf-doc])
+                    (result/err :capabilities/missing-file
+                                (str "Required harness domain '" harness-id "/" leaf-key "' not found in " label)
+                                [label "harnesses" harness-id leaf-key])))))
+             domains-map (result/ok (into {} domain-pairs))
+             entry (result/ok {:id harness-id
+                               :meta meta-doc
+                               :domains domains-map})
+             snap (result/ok (harness->snapshot entry))
+             _ (parse-snapshot-data snap (str "harness:" harness-id))]
+            (result/ok [harness-id (assoc entry :snapshot snap)]))))))]
+   (result/ok
+    {:source (str root-path)
+     :index index-doc
+     :canonical (assoc (into {} canonical-domain-pairs) "traits" traits-doc)
+     :harnesses (into {} harness-pairs)})))
+
+(defn- load-harness-specs-from-yaml
+  [^Path root-path]
+  (result/let-ok
+   [index-path (resolve-contained-path root-path "canonical/index.yaml")
+    index-doc (read-yaml-file index-path "canonical/index.yaml")
+    _ (if (and (map? index-doc)
+               (map? (get index-doc "traits"))
+               (map? (get index-doc "domains"))
+               (map? (get index-doc "harnesses")))
+        (result/ok nil)
+        (result/err :capabilities/invalid-index
+                    "canonical/index.yaml must define 'traits', 'domains', and 'harnesses' maps"
+                    ["canonical/index.yaml"]))
+    traits-rel (result/ok (get-in index-doc ["traits" "canonical"]))
+    traits-path (resolve-contained-path root-path traits-rel)
+    traits-doc (read-yaml-file traits-path traits-rel)
+    domains-index (result/ok (get index-doc "domains"))
+    canonical-domain-pairs
+    (result/collect
+     (for [domain-name known-harness-domains
+           :let [canon-rel (get-in domains-index [domain-name "canonical"])]
+           :when (string? canon-rel)]
+       (result/let-ok
+        [canon-path (resolve-contained-path root-path canon-rel)
+         canon-doc (read-yaml-file canon-path canon-rel)]
+        (result/ok [domain-name canon-doc]))))
+    harness-pairs
+    (result/collect
+     (for [[harness-id harness-entry] (sort-by key (get index-doc "harnesses"))]
+       (load-harness-entry root-path domains-index harness-id harness-entry)))]
+   (result/ok
+    {:source (str root-path)
+     :index index-doc
+     :canonical (assoc (into {} canonical-domain-pairs) "traits" traits-doc)
+     :harnesses (into {} harness-pairs)})))
+
 (defn load-harness-specs
-  "Load coding-agent harness capabilities strictly from `canonical/index.yaml` inside `dir`.
+  "Load coding-agent harness capabilities from compiled `registry.json` (or `dist/registry.json`)
+  when present inside `dir`, falling back to `canonical/index.yaml` and the YAML tree.
 
   Ignores unlisted directories and unrelated experiment domains that are not part
   of `known-harness-domains`."
@@ -264,39 +391,13 @@
       (if-not (fs/directory? root-path)
         (result/err :capabilities/missing-dir
                     (str "Harness specs directory does not exist: " dir))
-        (result/let-ok
-         [index-path (resolve-contained-path root-path "canonical/index.yaml")
-          index-doc (read-yaml-file index-path "canonical/index.yaml")
-          _ (if (and (map? index-doc)
-                     (map? (get index-doc "traits"))
-                     (map? (get index-doc "domains"))
-                     (map? (get index-doc "harnesses")))
-              (result/ok nil)
-              (result/err :capabilities/invalid-index
-                          "canonical/index.yaml must define 'traits', 'domains', and 'harnesses' maps"
-                          ["canonical/index.yaml"]))
-          traits-rel (result/ok (get-in index-doc ["traits" "canonical"]))
-          traits-path (resolve-contained-path root-path traits-rel)
-          traits-doc (read-yaml-file traits-path traits-rel)
-          domains-index (result/ok (get index-doc "domains"))
-          canonical-domain-pairs
-          (result/collect
-           (for [domain-name known-harness-domains
-                 :let [canon-rel (get-in domains-index [domain-name "canonical"])]
-                 :when (string? canon-rel)]
-             (result/let-ok
-              [canon-path (resolve-contained-path root-path canon-rel)
-               canon-doc (read-yaml-file canon-path canon-rel)]
-              (result/ok [domain-name canon-doc]))))
-          harness-pairs
-          (result/collect
-           (for [[harness-id harness-entry] (sort-by key (get index-doc "harnesses"))]
-             (load-harness-entry root-path domains-index harness-id harness-entry)))]
-         (result/ok
-          {:source (str root-path)
-           :index index-doc
-           :canonical (assoc (into {} canonical-domain-pairs) "traits" traits-doc)
-           :harnesses (into {} harness-pairs)}))))))
+        (if-let [[rel _] (find-compiled-registry-json root-path)]
+          (result/let-ok
+           [json-path (resolve-contained-path root-path rel)]
+           (if (fs/regular-file? json-path)
+             (load-harness-specs-from-json root-path rel json-path)
+             (load-harness-specs-from-yaml root-path)))
+          (load-harness-specs-from-yaml root-path))))))
 
 (defn- index-snapshots
   [snapshots]
@@ -407,35 +508,10 @@
        (sort-by (fn [entry] [(or (get entry "order") Long/MAX_VALUE) (get entry "id")]))
        vec))
 
-(defn determinism-classes
-  "Return the `determinism_classes` map from `canonical/traits.yaml`."
-  [registry]
-  (get (canonical-traits-doc registry) "determinism_classes" {}))
-
-(defn latency-classes
-  "Return the `latency_classes` map from `canonical/traits.yaml`."
-  [registry]
-  (get (canonical-traits-doc registry) "latency_classes" {}))
-
-(defn portable-baseline
-  "Return the `portable_baseline` map from `canonical/traits.yaml`."
-  [registry]
-  (get (canonical-traits-doc registry) "portable_baseline" {}))
-
-(defn canonical-traits
-  "Return the `traits` map from `canonical/traits.yaml`."
-  [registry]
-  (get (canonical-traits-doc registry) "traits" {}))
-
 (defn canonical-tools
   "Return the `tools` map from `canonical/tools.yaml`."
   [registry]
   (get-in registry [:harness-specs :canonical "tools" "tools"] {}))
-
-(defn argument-slots
-  "Return the `argument_slots` map from `canonical/tools.yaml`."
-  [registry]
-  (get-in registry [:harness-specs :canonical "tools" "argument_slots"] {}))
 
 ;; ---------------------------------------------------------------------------
 ;; Pure query surface: harness domains
@@ -450,11 +526,6 @@
   "Return the loaded harness record for `harness-id`, or nil."
   [registry harness-id]
   (get-in registry [:harness-specs :harnesses harness-id]))
-
-(defn harness-meta
-  "Return the `meta.yaml` map for `harness-id`, or nil."
-  [registry harness-id]
-  (:meta (get-harness registry harness-id)))
 
 (defn harness-domain
   "Return the parsed domain document (`tools`, `lifecycle`, `discovery`, `plugins`,
@@ -510,13 +581,6 @@
     {:handler_types (vec (or (get em "handler_types") []))
      :verification_status (get em "verification_status")}))
 
-(defn wire-protocol
-  "Return the `wire_protocol` map plus `verification_status` for `harness-id`."
-  [registry harness-id]
-  (when-let [em (execution-model registry harness-id)]
-    (assoc (or (get em "wire_protocol") {})
-           "verification_status" (get em "verification_status"))))
-
 (defn fail-policy
   "Return the `fail_policy` map plus `verification_status` for `harness-id`."
   [registry harness-id]
@@ -535,12 +599,6 @@
   "Return the `traits` map from `lifecycle.yaml` for `harness-id`."
   [registry harness-id]
   (get (harness-domain registry harness-id "lifecycle") "traits" {}))
-
-(defn lifecycle-gaps
-  "Return all gaps declared in `lifecycle.yaml` for `harness-id`, preserving raw severity."
-  [registry harness-id]
-  (when-let [lc (harness-domain registry harness-id "lifecycle")]
-    (extract-lifecycle-gaps lc)))
 
 (defn permission-rules
   "Return the `rules` map from `permissions-sandbox.yaml` for `harness-id`."
@@ -576,27 +634,6 @@
   [registry harness-id]
   (harness-domain registry harness-id "discovery"))
 
-(defn plugin-packaging
-  "Return plugin packaging capabilities (`readonly_store`, `symlink_tolerance`, `hook_file_path`)
-  and full `packaging`/`surfaces` from `plugins.yaml` for `harness-id`."
-  [registry harness-id]
-  (when-let [plugins-doc (harness-domain registry harness-id "plugins")]
-    (let [packaging (get plugins-doc "packaging" {})
-          extracted (reduce-kv
-                     (fn [acc k pkg-key]
-                       (let [entry (get packaging pkg-key)]
-                         (assoc acc k
-                                (cond-> {:value (get entry "value")
-                                         :verification_status (normalize-verification-status
-                                                               (get entry "verification_status"))}
-                                  (some? (get entry "notes"))
-                                  (assoc :notes (get entry "notes"))))))
-                     {}
-                     plugin-packaging-keys)]
-      (assoc extracted
-             :packaging packaging
-             :surfaces (get plugins-doc "surfaces" {})))))
-
 (defn observability
   "Return the parsed `observability.yaml` map for `harness-id`."
   [registry harness-id]
@@ -605,15 +642,6 @@
 ;; ---------------------------------------------------------------------------
 ;; Uniform query surface across `forge`, `git_runner`, and `harness` snapshots
 ;; ---------------------------------------------------------------------------
-
-(defn list-snapshots
-  "List sorted `subject_id`s in the registry, optionally filtered by `kind` (`forge`, `git_runner`, `harness`)."
-  ([registry]
-   (into {}
-         (map (fn [[k m]] [k (vec (sort (keys m)))]))
-         (:snapshots registry)))
-  ([registry kind]
-   (vec (sort (keys (get-in registry [:snapshots (normalize-kind kind)]))))))
 
 (defn get-snapshot
   "Return the `:norma/CapabilitySnapshot` map for `(kind, subject-id)`, or nil."
@@ -630,11 +658,6 @@
   [registry kind subject-id]
   (when-let [snap (get-snapshot registry kind subject-id)]
     (normalize-verification-status (get snap "verification_status"))))
-
-(defn snapshot-gaps
-  "Return the vector of capability gaps on snapshot `(kind, subject-id)`."
-  [registry kind subject-id]
-  (vec (or (get (get-snapshot registry kind subject-id) "gaps") [])))
 
 (defn snapshot-bypass-surfaces
   "Return the vector of active `bypass_surfaces` on snapshot `(kind, subject-id)`."

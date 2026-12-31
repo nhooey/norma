@@ -93,10 +93,13 @@
 
 (deftest basic-subcommands-test
   (testing "--version and --help return exit 0"
-    (let [v (cli/run-cli ["--version"])
+    (let [ver (cli/version)
+          v (cli/run-cli ["--version"])
           h (cli/run-cli ["--help"])]
+      (is (string? ver))
+      (is (re-matches #"\d+\.\d+\.\d+.*" ver))
       (is (= 0 (:exit v)))
-      (is (str/starts-with? (:stdout v) "norma "))
+      (is (= (str "norma " ver "\n") (:stdout v)))
       (is (= 0 (:exit h)))
       (is (str/includes? (:stdout h) "Usage: norma"))))
 
@@ -107,13 +110,16 @@
         (is (str/includes? (:stdout res) "command-guard"))
         (is (str/includes? (:stdout res) "clj-kondo")))))
 
-  (testing "config show --defaults emits valid YAML and JSON"
+  (testing "config show --defaults emits valid YAML, JSON, and human output"
     (let [y (cli/run-cli ["config" "show" "--defaults" "--format" "yaml"])
-          j (cli/run-cli ["config" "show" "--defaults" "--format" "json"])]
+          j (cli/run-cli ["config" "show" "--defaults" "--format" "json"])
+          h (cli/run-cli ["config" "show" "--defaults" "--format" "human"])]
       (is (= 0 (:exit y)))
       (is (result/ok? (yaml/parse-string (:stdout y))))
       (is (= 0 (:exit j)))
-      (is (result/ok? (json/parse-string (:stdout j))))))
+      (is (result/ok? (json/parse-string (:stdout j))))
+      (is (= 0 (:exit h)))
+      (is (str/starts-with? (:stdout h) "norma config:\n"))))
 
   (testing "schema export writes all Draft 2020-12 schema files"
     (with-temp-dir
@@ -171,9 +177,16 @@
             (is (= 0 (:exit res)) (:stdout res))
             (is (true? (get parsed "all_verified")))))
 
-        (testing "verify succeeds when clean and wired, fails when unwired"
-          (let [ok-res (cli/run-cli (into ["verify" "--dir" ".norma" "--format" "json"] common))]
-            (is (= 0 (:exit ok-res))))
+        (testing "verify succeeds when clean and wired (JSON and YAML parity), fails when unwired"
+          (let [ok-json (cli/run-cli (into ["verify" "--dir" ".norma" "--format" "json"] common))
+                ok-yaml (cli/run-cli (into ["verify" "--dir" ".norma" "--format" "yaml"] common))
+                parsed-json (:value (json/parse-string (:stdout ok-json)))
+                parsed-yaml (:value (yaml/parse-string (:stdout ok-yaml)))]
+            (is (= 0 (:exit ok-json)))
+            (is (= 0 (:exit ok-yaml)))
+            (is (= parsed-json parsed-yaml))
+            (is (contains? parsed-yaml "diff"))
+            (is (contains? parsed-yaml "wiring")))
           (fs/delete (fs/path repo "lefthook.yml"))
           (let [fail-res (cli/run-cli (into ["verify" "--dir" ".norma" "--format" "json"] common))]
             (is (= 1 (:exit fail-res)))))))))
@@ -190,8 +203,7 @@
       (is (fs/regular-file? (fs/path repo ".norma" "stages" "pre-tool" "command-guard.yaml")))
 
       (testing "command-guard is declarative-only and skipped cleanly by norma run"
-        (let [res (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool"
-                                "--command" "git status" "--format" "json"])
+        (let [res (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool" "--format" "json"])
               sr (:value (json/parse-string (:stdout res)))]
           (is (= 0 (:exit res)) (:stderr res))
           (is (= "pass" (get sr "status")))
@@ -384,7 +396,7 @@
         (fs/create-dirs (fs/path repo ".norma" "stages" "pre-tool"))
         (sio/write-file-atomic! (fs/path repo ".norma" "check-plan.yaml")
                                 (read-fixture "escape-config-check-plan.yaml"))
-        (let [res (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool" "--command" "git status"])]
+        (let [res (cli/run-cli ["run" "--repo" repo "--stage" "pre-tool"])]
           (is (= 2 (:exit res)))
           (is (str/includes? (:stderr res) "reconcile/path-escape"))))
 
