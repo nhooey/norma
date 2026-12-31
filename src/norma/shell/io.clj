@@ -57,18 +57,6 @@
   ^Path [p]
   (fs/canonicalize (fs/path p) {:nofollow-links false}))
 
-(defn contained-path?
-  "Return true when `candidate` lies inside or equals `root` after canonicalization."
-  [root candidate]
-  (try
-    (let [^Path root-p (canonicalize-path root)
-          ^Path cand-p (if (Files/exists (fs/path candidate) nofollow-options)
-                         (canonicalize-path candidate)
-                         (.normalize (fs/path candidate)))]
-      (fs/starts-with? cand-p root-p))
-    (catch Exception _
-      false)))
-
 (defn resolve-contained-path
   "Resolve `rel-path` strictly inside `root-dir`, rejecting traversal and symlink escapes.
   Returns `(result/ok ^Path ...)` or `(result/err ...)`."
@@ -97,13 +85,6 @@
       (result/err :io/read-failed
                   (str "Failed to read '" path "': " (.getMessage e))
                   [(str path)]))))
-
-(defn read-contained-file
-  "Read `rel-path` strictly inside `root-dir` as UTF-8."
-  [root-dir rel-path]
-  (result/let-ok
-   [^Path p (resolve-contained-path root-dir rel-path)]
-   (read-utf8-file p)))
 
 ;; ---------------------------------------------------------------------------
 ;; Atomic file writes and atomic reconcile plan application

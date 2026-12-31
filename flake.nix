@@ -89,7 +89,7 @@
             projectSrc = normaSrc;
             name = "io.github.nhooey/norma";
             version = normaVersion;
-            main-ns = "norma.core";
+            main-ns = "norma.cli";
           };
 
           norma-jvm = clj-nix.lib.mkCljApp {
@@ -104,17 +104,6 @@
               )
             ];
           };
-
-          norma-leyden-jar = pkgs.runCommand "norma-leyden-jar-${normaVersion}" {
-            normaJvm = norma-jvm;
-          } (builtins.readFile ./tools/stage-leyden-jar);
-
-          norma-leyden = pkgs.runCommand "norma-leyden-${normaVersion}" {
-            normaLeydenJar = norma-leyden-jar;
-            pinnedJdk = toolchain.pinnedJdk;
-            runtimeShell = pkgs.runtimeShell;
-            meta.mainProgram = "norma";
-          } (builtins.readFile ./tools/build-leyden);
 
           supportsGraal = !(pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isx86_64);
 
@@ -146,14 +135,13 @@
             src = ./spec/fixtures/schemas;
           } (builtins.readFile ./tools/export-conformance-fixtures);
 
-          defaultNorma = if supportsGraal then norma-graal else norma-leyden;
+          defaultNorma = if supportsGraal then norma-graal else norma-jvm;
         in
         {
           packages = {
             inherit
               conformance-fixtures
               norma-jvm
-              norma-leyden
               schemas
               ;
             norma = defaultNorma;

@@ -5,7 +5,6 @@
    [clojure.test :refer [deftest is testing]]
    [norma.codec.json :as json]
    [norma.codec.yaml :as yaml]
-   [norma.defaults :as defaults]
    [norma.reconcile :as reconcile]
    [norma.report :as report]
    [norma.result :as result]
@@ -118,11 +117,7 @@
       (let [{:keys [exit-code envelope]} (:value allow-res)]
         (is (= 0 exit-code))
         (is (= "allow" (get envelope "decision")))
-        (is (string? (get envelope "autofix_diff"))))))
-
-  (testing "parse-canonical-v1-request parses valid JSON and rejects missing stage"
-    (is (result/ok? (report/parse-canonical-v1-request "{\"stage\":\"pre-tool\",\"tool\":\"Bash\"}")))
-    (is (result/err? (report/parse-canonical-v1-request "{\"tool\":\"Bash\"}")))))
+        (is (string? (get envelope "autofix_diff")))))))
 
 (deftest native-harness-envelopes-contract-test
   (testing "antigravity-cli MUST exit 0 with decision=deny JSON on policy block"
@@ -187,13 +182,11 @@
                                                              :wiring_status "verified"
                                                              :enforcement_strength "deterministic"}]
                                                :has_non_bypassable_anchor true}}
-                     :defense_in_depth []})
-        config-ir (report/build-config-show-ir (:value (defaults/load-shipped-defaults)) {})]
+                     :defense_in_depth []})]
     (doseq [[label ir] [["stage-run" sample-blocking-stage-run]
                         ["diff" diff-ir]
                         ["audit-wiring" wiring-ir]
-                        ["explain" explain-ir]
-                        ["config-show" config-ir]]]
+                        ["explain" explain-ir]]]
       (testing label
         (let [human (report/render ir "human")
               yml (report/render ir "yaml")

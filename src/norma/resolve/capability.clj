@@ -428,7 +428,8 @@
       :else
       (or (get mod-cfg "default_enforcement_strength") "deterministic"))))
 
-(defn- lookup-wiring-status
+(defn lookup-wiring-status
+  "Look up observed wiring status (`verified`, `unverified`, or `missing`) for `(target-id, stage)`."
   [observed-wiring config target-id stage]
   (let [default-ws (get-in config ["policy" "default_wiring_status"] "unverified")
         raw (or (get-in observed-wiring [target-id stage])

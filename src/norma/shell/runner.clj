@@ -580,7 +580,6 @@
   - `:repo-dir` — path to repository root (default `\".\"`)
   - `:files` — optional vector of target file paths
   - `:changed-from` — optional Git ref for `git diff --name-only <ref>`
-  - `:command` — optional shell command string for `command-guard`
   - `:veto-count` — optional integer veto count for `turn-end` `max_vetoes` enforcement
   - `:runners-config` — optional path to trusted external `runners.yaml`
   - `:env` — optional environment map (for `$XDG_CONFIG_HOME` lookup)

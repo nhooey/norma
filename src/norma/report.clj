@@ -2,8 +2,7 @@
   "Pure structured report IR builders and decision-free humble renderers.
 
   Builds deterministic typed IR maps for `explain`, `diff`, `audit-wiring`,
-  `config-show`, and `stage-run` results, and projects them through humble
-  renderers for `human`, `yaml`, `json`, OASIS SARIF 2.1.0, `markdown-comment`,
+  and `stage-run` results, and projects them through humble renderers for `human`, `yaml`, `json`, OASIS SARIF 2.1.0, `markdown-comment`,
   `--harness-protocol canonical-v1`, and native harness hook envelopes
   (`claude-code`, `antigravity-cli`, `codex`, `grok-build`)."
   (:require
@@ -126,15 +125,6 @@
    :observed_wiring (or (:observed-wiring audit-ir) {})
    :parse_errors (vec (or (:parse_errors audit-ir) []))})
 
-(defn build-config-show-ir
-  "Build a structured Config Show report IR from resolved config and optional provenance map."
-  ([config]
-   (build-config-show-ir config nil))
-  ([config provenance]
-   {:report_type :config-show
-    :config config
-    :provenance (or provenance {})}))
-
 (defn- compute-stage-summary
   [findings]
   (reduce
@@ -208,9 +198,6 @@
                    "bindings" (:bindings ir)
                    "observed_wiring" (:observed_wiring ir)
                    "parse_errors" (:parse_errors ir)}
-    :config-show {"report_type" "config-show"
-                  "config" (:config ir)
-                  "provenance" (:provenance ir)}
     ir))
 
 (defn render-yaml
@@ -299,12 +286,6 @@
                         (format-table ["TARGET" "STAGE" "STATUS" "MATCHED FILES"] rows)
                         "No planned bindings.")]
             (str header "\n\n" table "\n"))
-
-          :config-show
-          (let [yaml-res (yaml/emit-string (:config ir))]
-            (if (result/ok? yaml-res)
-              (str "norma config:\n" (:value yaml-res))
-              (str "norma config: " (pr-str (:config ir)) "\n")))
 
           :stage-run
           (let [sr (:stage_report ir)
@@ -502,17 +483,6 @@
 ;; ---------------------------------------------------------------------------
 ;; `--harness-protocol canonical-v1` and native harness hook envelopes
 ;; ---------------------------------------------------------------------------
-
-(defn parse-canonical-v1-request
-  "Parse a `canonical-v1` JSON hook request string from stdin into a validated map."
-  [json-str]
-  (result/let-ok
-   [parsed (json/parse-string json-str)]
-   (if (and (map? parsed)
-            (string? (get parsed "stage")))
-     (result/ok parsed)
-     (result/err :report/invalid-canonical-v1-request
-                 "canonical-v1 request must be a JSON object containing string 'stage'"))))
 
 (defn- stage-decision-summary
   [sr]

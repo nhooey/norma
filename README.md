@@ -14,17 +14,17 @@ Skill-agnostic check-policy composer in Clojure and YAML 1.2 that decouples chec
 
 ## CLI commands
 
-| Command                                           | Purpose                                                                                                                                              |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `norma resolve --policy norma.yaml --out .norma`  | Resolve policy and catalogs, reconcile `.norma/` atomically, and emit `check-plan.yaml` and `effective-enforcement.yaml`.                            |
-| `norma explain --policy norma.yaml`               | Inspect rule precedence, stage placements, capability fallbacks, and defense-in-depth diagnostics.                                                   |
-| `norma audit-wiring --policy norma.yaml --repo .` | Audit observed harness, Git runner, Nix, and CI configs read-only to verify `wiring_status`.                                                         |
-| `norma check --policy norma.yaml --dir .norma`    | Verify `.norma/` matches the resolved desired state without mutating disk (exit `1` on drift).                                                       |
-| `norma verify --policy norma.yaml --dir .norma`   | Run both drift checking and observed wiring verification in one pass.                                                                                |
-| `norma run --stage <stage>`                       | Execute one lifecycle stage from `.norma/check-plan.yaml` (`--files`, `--changed-from`, `--command`, `--format`, `--harness`, `--harness-protocol`). |
-| `norma config show --defaults`                    | Print shipped configuration defaults and provenance (`yaml`, `json`, or `human`).                                                                    |
-| `norma schema export --out <dir>`                 | Export self-contained offline Draft 2020-12 JSON Schemas (`*.schema.json`).                                                                          |
-| `norma targets list`                              | List built-in staged tool config composers and metadata.                                                                                             |
+| Command                                           | Purpose                                                                                                                                 |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `norma resolve --policy norma.yaml --out .norma`  | Resolve policy and catalogs, reconcile `.norma/` atomically, and emit `check-plan.yaml` and `effective-enforcement.yaml`.               |
+| `norma explain --policy norma.yaml`               | Inspect rule precedence, stage placements, capability fallbacks, and defense-in-depth diagnostics.                                      |
+| `norma audit-wiring --policy norma.yaml --repo .` | Audit observed harness, Git runner, Nix, and CI configs read-only to verify `wiring_status`.                                            |
+| `norma check --policy norma.yaml --dir .norma`    | Verify `.norma/` matches the resolved desired state without mutating disk (exit `1` on drift).                                          |
+| `norma verify --policy norma.yaml --dir .norma`   | Run both drift checking and observed wiring verification in one pass.                                                                   |
+| `norma run --stage <stage>`                       | Execute one lifecycle stage from `.norma/check-plan.yaml` (`--files`, `--changed-from`, `--format`, `--harness`, `--harness-protocol`). |
+| `norma config show --defaults`                    | Print shipped configuration defaults (`yaml`, `json`, or `human`).                                                                      |
+| `norma schema export --out <dir>`                 | Export self-contained offline Draft 2020-12 JSON Schemas (`*.schema.json`).                                                             |
+| `norma targets list`                              | List built-in staged tool config composers and metadata.                                                                                |
 
 ## Contracts and protocols
 
@@ -35,7 +35,7 @@ Skill-agnostic check-policy composer in Clojure and YAML 1.2 that decouples chec
 
 ## Nix flake module (`flakeModules.default`)
 
-Root `flake.nix` exports `packages.<system>.{default,norma,norma-graal,norma-leyden,norma-jvm,schemas,conformance-fixtures}` (with `default = norma-graal` on supported platforms, falling back to `norma-leyden` on `x86_64-darwin`) and `flakeModules.default` (aliased as `flakeModules.norma`).
+Root `flake.nix` exports `packages.<system>.{default,norma,norma-graal,norma-jvm,schemas,conformance-fixtures}` (with `default = norma-graal` on supported platforms, falling back to `norma-jvm` on `x86_64-darwin`) and `flakeModules.default` (aliased as `flakeModules.norma`).
 
 ```nix
 {
