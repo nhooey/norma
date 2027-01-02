@@ -72,6 +72,9 @@
    :norma.defs/autofix
    [:enum "safe" "unsafe" "none"]
 
+   :norma.defs/canonical_enforcement_mode
+   [:enum "off" "remind" "review" "block"]
+
    :norma.defs/enforcement_mode
    [:enum "off" "remind" "review" "block" "error" "warn" "advisory"]
 
@@ -775,7 +778,37 @@
    ["tools" {:optional true} [:map-of [:ref :norma.defs/alias_key] trusted-sarif-tool-entry-schema]]])
 
 ;; ---------------------------------------------------------------------------
-;; 10. defs container schema (for exporting defs.schema.json)
+;; 10. telemetry-event (`:norma/TelemetryEvent` metadata-only JSONL record)
+;; ---------------------------------------------------------------------------
+
+(def ^:private utc-iso-timestamp-schema
+  [:re {:error/message "must be a UTC ISO-8601 timestamp ending in Z"}
+   #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$"])
+
+(def ^:private privacy-safe-repo-id-schema
+  [:re {:error/message "must be a privacy-safe repo slug (owner/repo) or sha256:<hex> without local paths"}
+   #"^(?:sha256:[0-9a-f]{16,64}|[a-zA-Z0-9][a-zA-Z0-9._-]*(?:/[a-zA-Z0-9._-]+)?)$"])
+
+(def telemetry-event-schema
+  "Closed Malli schema for privacy-clean metadata-only `:norma/TelemetryEvent` records."
+  [:map {:closed true}
+   ["schema_version" [:ref :norma.defs/schema_version]]
+   ["timestamp" utc-iso-timestamp-schema]
+   ["rule_id" [:ref :norma.defs/rule_id]]
+   ["traces_to" [:vector [:ref :norma.defs/non_empty_string]]]
+   ["skill" [:maybe [:ref :norma.defs/non_empty_string]]]
+   ["skill_revision" [:maybe [:ref :norma.defs/non_empty_string]]]
+   ["tool" [:ref :norma.defs/alias_key]]
+   ["layer" [:ref :norma.defs/alias_key]]
+   ["harness" [:maybe [:ref :norma.defs/alias_key]]]
+   ["model_id" [:maybe [:ref :norma.defs/non_empty_string]]]
+   ["check_kind" [:enum "deterministic" "inferential"]]
+   ["mode" [:ref :norma.defs/canonical_enforcement_mode]]
+   ["baseline_state" [:maybe [:ref :norma.defs/baseline_state]]]
+   ["repo_id" privacy-safe-repo-id-schema]])
+
+;; ---------------------------------------------------------------------------
+;; 11. defs container schema (for exporting defs.schema.json)
 ;; ---------------------------------------------------------------------------
 
 (def defs-schema
@@ -798,10 +831,11 @@
    "stage-report" stage-report-schema
    "config" config-schema
    "baseline" baseline-schema
-   "runners-config" runners-config-schema})
+   "runners-config" runners-config-schema
+   "telemetry-event" telemetry-event-schema})
 
 (def schema-names
-  "Ordered vector of all 10 canonical schema names."
+  "Ordered vector of all 11 canonical schema names."
   ["defs"
    "check-fragments"
    "norma-policy"
@@ -811,7 +845,8 @@
    "stage-report"
    "config"
    "baseline"
-   "runners-config"])
+   "runners-config"
+   "telemetry-event"])
 
 (def registry
   "Complete Malli registry merging default schemas with `:norma.defs/*` definitions."

@@ -1,0 +1,14 @@
+schema_version: "1.0"
+timestamp: "2027-01-02T14:00:00Z"
+rule_id: "shell.no-eval"
+traces_to: []
+skill: null
+skill_revision: null
+tool: "ast-grep"
+layer: "pre-commit"
+harness: null
+model_id: null
+check_kind: "deterministic"
+mode: "error"
+baseline_state: null
+repo_id: "nhooey/norma"

@@ -25,6 +25,8 @@
    [norma.schema.json-schema :as json-schema]
    [norma.shell.io :as sio]
    [norma.shell.runner :as runner]
+   [norma.shell.telemetry :as shell-telemetry]
+   [norma.telemetry :as telemetry]
    [norma.wiring :as wiring])
   (:gen-class))
 
@@ -53,6 +55,7 @@
        "  check          Check .norma/ for drift without mutating disk\n"
        "  run            Execute one lifecycle stage from .norma/check-plan.yaml\n"
        "  baseline       Manage offline ratchet baselines (baseline update)\n"
+       "  telemetry      Inspect local privacy-clean telemetry shards (telemetry summarize)\n"
        "  verify         Validate policy, catalogs, .norma/ drift, and wiring\n"
        "  config show    Show shipped configuration --defaults\n"
        "  schema export  Export offline Draft 2020-12 JSON Schemas to --out <dir>\n"
@@ -448,7 +451,9 @@
          (result/ok (cond-> {}
                       (string? (get parsed "stage")) (assoc :stage (get parsed "stage"))
                       (seq files) (assoc :files files)
-                      (integer? (get parsed "veto_count")) (assoc :veto-count (long (get parsed "veto_count"))))))))))
+                      (integer? (get parsed "veto_count")) (assoc :veto-count (long (get parsed "veto_count")))
+                      (string? (or (get parsed "model_id") (get parsed "model")))
+                      (assoc :model-id (or (get parsed "model_id") (get parsed "model"))))))))))
 
 (defn- normalize-files-opt
   [files-opt]
@@ -493,6 +498,9 @@
                                  :baseline (:baseline opts)
                                  :ratchet (:ratchet opts)
                                  :as-of (:as-of opts)
+                                 :harness harness
+                                 :model-id (or (:model-id opts) (:model-id stdin-fields))
+                                 :repo-id (:repo-id opts)
                                  :env (or env {})}
                           exec-fn (assoc :exec-fn exec-fn)
                           lock-dir (assoc :lock-dir lock-dir)))]
@@ -517,6 +525,23 @@
                               :stderr ""})))))]
     (if (result/ok? res)
       (:value res)
+      (err-response res))))
+
+(defn- cmd-telemetry-summarize
+  [{:keys [opts]} env]
+  (let [fmt (normalize-format (:format opts) "human")
+        res (result/let-ok
+             [loaded (shell-telemetry/read-telemetry-shards
+                      {:env (or env {})
+                       :telemetry-dir-override (:dir opts)})
+              summary (result/ok (telemetry/summarize-events
+                                  (:events loaded)
+                                  {:shards (:shards loaded)
+                                   :malformed-lines (:malformed-lines loaded)}))
+              rendered (telemetry/render-summary summary fmt)]
+             (result/ok rendered))]
+    (if (result/ok? res)
+      {:exit 0 :stdout (:value res) :stderr ""}
       (err-response res))))
 
 (defn- cmd-baseline-update
@@ -682,6 +707,10 @@
    :repo {:desc "Repository root directory"}
    :format {:desc "Output format (yaml|json)"}})
 
+(def ^:private telemetry-summarize-spec
+  {:dir {:desc "Telemetry shards directory (default $XDG_STATE_HOME/norma/telemetry)"}
+   :format {:desc "Output format (human|json|yaml)"}})
+
 (def ^:private config-show-spec
   {:defaults {:coerce :boolean :desc "Show shipped defaults"}
    :format {:desc "Output format (yaml|json|human)"}})
@@ -737,6 +766,9 @@
                 {:cmds ["baseline" "update"]
                  :spec baseline-update-spec
                  :fn (fn [m] (cmd-baseline-update m))}
+                {:cmds ["telemetry" "summarize"]
+                 :spec telemetry-summarize-spec
+                 :fn (fn [m] (cmd-telemetry-summarize m env))}
                 {:cmds ["config" "show"]
                  :spec config-show-spec
                  :fn (fn [m] (cmd-config-show m))}
