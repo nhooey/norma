@@ -1,5 +1,5 @@
 ---
-state: proposed
+state: implemented
 needs:
   - mode-fidelity-honest-enforcement-and-advisory-hooks
 touches:

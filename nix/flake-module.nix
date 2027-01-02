@@ -55,6 +55,8 @@
         normaSkillsManifest = if cfg.skillsManifest != null then "${cfg.skillsManifest}" else "";
         normaEphemeral = if cfg.ephemeral then "1" else "0";
         normaHarnessSpecs = if cfg.harnessSpecs != null then "${cfg.harnessSpecs}" else "";
+        normaRunnersConfig = if cfg.runnersConfig != null then "${cfg.runnersConfig}" else "";
+        normaBaselineFile = if cfg.baselineFile != null then "${cfg.baselineFile}" else "";
       };
 
       mkNormaHookRun =
@@ -136,6 +138,18 @@
           type = lib.types.listOf lib.types.package;
           default = [ ];
           description = "Additional tool packages placed on PATH for checks.<system>.norma-nix-check.";
+        };
+
+        runnersConfig = lib.mkOption {
+          type = lib.types.nullOr (lib.types.either lib.types.path lib.types.str);
+          default = null;
+          description = "Optional trusted runners.yaml path for hermetic offline SARIF 2.1.0 tool adapters in nix-check.";
+        };
+
+        baselineFile = lib.mkOption {
+          type = lib.types.nullOr (lib.types.either lib.types.path lib.types.str);
+          default = null;
+          description = "Optional compact .norma/baseline.yaml or SARIF 2.1.0 path for offline ratchet gating in nix-check.";
         };
 
         astGrepStage = lib.mkOption {

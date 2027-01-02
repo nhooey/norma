@@ -15,6 +15,9 @@ policy:
   default_autofix: "none"
   default_scope: "file"
   default_cost_class: "fast"
+  default_allow_inline_directives: false
+  stale_suppression_mode: "remind"
+  expired_exception_mode: "block"
 limits:
   max_input_bytes: 1048576
   default_stage_timeout_ms: 30000
@@ -25,6 +28,8 @@ limits:
   max_autofix_lock_wait_ms: 5000
   max_parallel_tools: 4
   default_inferential_token_budget: 4096
+  max_hook_context_chars: 4000
+  max_evidence_findings: 50
 fallback_ladders:
   capability_layers:
     - "nix_check"

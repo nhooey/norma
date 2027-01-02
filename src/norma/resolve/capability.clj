@@ -5,7 +5,8 @@
    [clojure.string :as str]
    [norma.capabilities :as caps]
    [norma.resolve.policy :as rp]
-   [norma.result :as result]))
+   [norma.result :as result]
+   [norma.schema :as schema]))
 
 (set! *warn-on-reflection* true)
 
@@ -450,11 +451,11 @@
   "Return true when `placement` provides a blocking non-bypassable fail-closed security anchor."
   [registry config forge-id placement]
   (let [stage (:stage placement)
-        mode (:mode placement)
+        mode (schema/canonicalize-enforcement-mode (:mode placement))
         kind (:kind placement)
         fp (:fail_policy placement)
         anchors (set (get-in config ["fallback_ladders" "security_anchors"] []))]
-    (and (= mode "error")
+    (and (schema/blocking-enforcement-mode? mode)
          (not= kind "review")
          (= fp "fail_closed")
          (contains? anchors stage)
@@ -472,7 +473,8 @@
 (defn- fallback-placement-result
   [config policy observed-wiring target-ctx rule decisions stage action failure-reason gap-entry found]
   (let [rule-id (get rule "rule_id")
-        mode (rp/decision-val decisions "mode")
+        mode (schema/canonicalize-enforcement-mode (rp/decision-val decisions "mode"))
+        kind (if (= mode "review") "review" "fail")
         autofix (rp/decision-val decisions "autofix")
         to-stage (:stage found)
         to-cap (:cap found)
@@ -492,7 +494,7 @@
                     :stage to-stage
                     :tool (get rule "tool")
                     :mode mode
-                    :kind (if (= mode "error") "fail" "review")
+                    :kind kind
                     :autofix autofix
                     :max_vetoes mv-to
                     :wiring_status ws
@@ -514,7 +516,8 @@
   [registry config policy observed-wiring target-ctx rule decisions stage]
   (let [rule-id (get rule "rule_id")
         security? (rp/security-or-safety-rule? rule)
-        mode (rp/decision-val decisions "mode")
+        mode (schema/canonicalize-enforcement-mode (rp/decision-val decisions "mode"))
+        kind (if (= mode "review") "review" "fail")
         autofix (rp/decision-val decisions "autofix")
         gap-strategy (rp/decision-val decisions "on_capability_gap")
         max-hops (long (get-in config ["limits" "max_fallback_hops"] 8))
@@ -550,7 +553,16 @@
                     strength (compute-enforcement-strength config
                                                            (get rule "modality")
                                                            (get rule "determinism")
-                                                           fp)]
+                                                           fp)
+                    advisory-gap-diags (when (and (= mode "review")
+                                                  (= tid "antigravity-cli")
+                                                  (= stage "pre-tool"))
+                                         [{"code" "harness.no_inject_context"
+                                           "severity" "advisory"
+                                           "message" (str "Rule '" rule-id
+                                                          "' in review mode on antigravity-cli pre-tool lacks native inject_context support")
+                                           "rule_id" rule-id
+                                           "stage" stage}])]
                 (result/ok
                  {:placements [{:rule_id rule-id
                                 :rule rule
@@ -558,7 +570,7 @@
                                 :stage stage
                                 :tool (get rule "tool")
                                 :mode mode
-                                :kind (if (= mode "error") "fail" "review")
+                                :kind kind
                                 :autofix autofix
                                 :max_vetoes (:value mv-res)
                                 :wiring_status ws
@@ -568,7 +580,7 @@
                                 :bypass_surfaces (vec (or (:bypass-surfaces cap) []))}]
                   :fallbacks []
                   :gaps []
-                  :diagnostics []}))
+                  :diagnostics (or advisory-gap-diags [])}))
 
               (let [failure-reason (if-not (:compatible? compat)
                                      (str/join "; " (map :message (:reasons compat)))
@@ -628,7 +640,7 @@
                                     :target_id tid
                                     :stage stage
                                     :tool (get rule "tool")
-                                    :mode "advisory"
+                                    :mode "review"
                                     :kind "review"
                                     :autofix "none"
                                     :max_vetoes nil

@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "path": "flake.nix",
+      "rule_id": "nix/unused-binding",
+      "severity": "error",
+      "tool": "deadnix"
+    }
+  ],
+  "metrics": {
+    "unused_bindings": 1
+  },
+  "schema_version": "1.0"
+}

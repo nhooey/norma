@@ -14,10 +14,10 @@
   [entry]
   (if (contains? entry :rule)
     {:rule-id (or (:rule_id entry) (get-in entry [:rule "rule_id"]))
-     :mode (or (:mode entry) (get-in entry [:rule "default_placement" "mode"]) "error")
+     :mode (or (:mode entry) (get-in entry [:rule "default_placement" "mode"]) "block")
      :fragment (or (get-in entry [:rule "fragment"]) {})}
     {:rule-id (get entry "rule_id")
-     :mode (or (get-in entry ["default_placement" "mode"]) "error")
+     :mode (or (get-in entry ["default_placement" "mode"]) "block")
      :fragment (or (get entry "fragment") {})}))
 
 (defn active-rules

@@ -46,7 +46,7 @@ targets:
       enforcement_strength: deterministic
       fail_policy: fail_closed
       kind: fail
-      mode: error
+      mode: block
       rule_id: shell.no-eval
       stage: pre-commit
       tool: ast-grep
@@ -59,7 +59,7 @@ targets:
       enforcement_strength: deterministic
       fail_policy: fail_closed
       kind: fail
-      mode: error
+      mode: block
       rule_id: markdown.rumdl
       stage: pre-commit
       tool: rumdl
@@ -76,7 +76,7 @@ targets:
       enforcement_strength: deterministic
       fail_policy: fail_closed
       kind: fail
-      mode: error
+      mode: block
       rule_id: shell.no-eval
       stage: nix-check
       tool: ast-grep
@@ -86,7 +86,7 @@ targets:
       enforcement_strength: deterministic
       fail_policy: fail_closed
       kind: fail
-      mode: error
+      mode: block
       rule_id: markdown.rumdl
       stage: nix-check
       tool: rumdl

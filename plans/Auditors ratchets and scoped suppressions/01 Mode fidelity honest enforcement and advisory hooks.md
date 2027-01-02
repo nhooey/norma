@@ -1,5 +1,5 @@
 ---
-state: proposed
+state: implemented
 touches:
   - src/norma/schema.clj
   - resources/norma/defaults.yaml

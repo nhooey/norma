@@ -1,0 +1,5 @@
+tools:
+  deadnix:
+    argv:
+      - "deadnix-sarif"
+    protocol: "custom-stdout"

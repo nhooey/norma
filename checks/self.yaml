@@ -30,7 +30,7 @@ checks:
       stages:
         - pre-commit
         - nix-check
-      mode: error
+      mode: block
   - rule_id: markdown.rumdl
     modality: deterministic
     kind: linter_rule
@@ -59,7 +59,7 @@ checks:
       stages:
         - pre-commit
         - nix-check
-      mode: error
+      mode: block
   - rule_id: shell.no-eval
     modality: deterministic
     kind: ast_pattern
@@ -85,4 +85,4 @@ checks:
       stages:
         - pre-commit
         - nix-check
-      mode: error
+      mode: block

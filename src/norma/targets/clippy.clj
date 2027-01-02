@@ -17,7 +17,10 @@
   #{"allow" "warn" "deny" "forbid"})
 
 (def ^:private mode->level
-  {"error" "deny"
+  {"block" "deny"
+   "remind" "warn"
+   "review" "warn"
+   "error" "deny"
    "warn" "warn"
    "advisory" "warn"})
 

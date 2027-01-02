@@ -1,0 +1,7 @@
+schema_version: "1.0"
+findings:
+  - fingerprint: "abc"
+    rule_id: "nix/unused-binding"
+    tool: "deadnix"
+    line: 42
+    severity: "error"

@@ -68,7 +68,7 @@
 
 (def ^:private policy-schema
   [:map {:closed true}
-   ["default_enforcement_mode" [:enum "error" "warn" "advisory" "off"]]
+   ["default_enforcement_mode" [:enum "off" "remind" "review" "block" "error" "warn" "advisory"]]
    ["default_wiring_status" [:enum "verified" "unverified" "missing"]]
    ["default_fail_policy" fail-policy-enum]
    ["default_on_capability_gap"
@@ -80,7 +80,10 @@
    ["shared_build_cache_policy" [:enum "warn" "error" "collapse"]]
    ["default_autofix" [:enum "none" "safe" "unsafe"]]
    ["default_scope" scope-enum]
-   ["default_cost_class" cost-class-enum]])
+   ["default_cost_class" cost-class-enum]
+   ["default_allow_inline_directives" :boolean]
+   ["stale_suppression_mode" [:enum "off" "remind" "review" "block" "error" "warn" "advisory"]]
+   ["expired_exception_mode" [:enum "off" "remind" "review" "block" "error" "warn" "advisory"]]])
 
 (def ^:private limits-schema
   [:map {:closed true}
@@ -92,7 +95,9 @@
    ["max_fallback_hops" [:int {:min 1}]]
    ["max_autofix_lock_wait_ms" [:int {:min 100}]]
    ["max_parallel_tools" [:int {:min 1}]]
-   ["default_inferential_token_budget" [:int {:min 256}]]])
+   ["default_inferential_token_budget" [:int {:min 256}]]
+   ["max_hook_context_chars" [:int {:min 128}]]
+   ["max_evidence_findings" [:int {:min 1}]]])
 
 (def ^:private fallback-ladders-schema
   [:map {:closed true}

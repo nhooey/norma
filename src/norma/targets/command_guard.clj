@@ -97,7 +97,7 @@
         parser (get fragment "parser")
         regex-errs (scan-forbidden-regex-keys fragment path)
         action (or (get fragment "action")
-                   (if (= mode "error") "deny" "warn"))
+                   (if (contains? #{"block" "error"} mode) "deny" "warn"))
         deny-cmds (normalize-string-vec (get fragment "deny_commands"))
         deny-patterns (normalize-string-vec (get fragment "deny_patterns"))
         allow-cmds (normalize-string-vec (get fragment "allow_commands"))

@@ -233,15 +233,15 @@
         (is (= :selector (get-in base-decs ["stages" :tier])))
         (is (= ["post-edit" "pre-commit"] (get-in base-decs ["stages" :value])))
         (is (= :rule_id_override (get-in base-decs ["mode" :tier])))
-        (is (= "warn" (get-in base-decs ["mode" :value])))
+        (is (= "remind" (get-in base-decs ["mode" :value])))
         (is (= :per_target_override (get-in codex-decs ["mode" :tier])))
-        (is (= "error" (get-in codex-decs ["mode" :value]))))
+        (is (= "block" (get-in codex-decs ["mode" :value]))))
 
       (testing "effective-enforcement reflects per-target mode difference"
         (let [claude-entry (first (get-in effective-enforcement ["targets" "claude-code" "in_loop"]))
               codex-entry (first (get-in effective-enforcement ["targets" "codex" "in_loop"]))]
-          (is (= "warn" (get claude-entry "mode")))
-          (is (= "error" (get codex-entry "mode"))))))))
+          (is (= "remind" (get claude-entry "mode")))
+          (is (= "block" (get codex-entry "mode"))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; 3. All 5 on_capability_gap strategies & security downgrade protection
@@ -271,13 +271,13 @@
         (is (result/ok? res))
         (is (= "pre-tool" (get-in res [:value :check-plan "fallbacks" 0 "to_stage"])))))
 
-    (testing "strategy: degrade_to_advisory -> downgrades non-security rule to advisory"
+    (testing "strategy: degrade_to_advisory -> downgrades non-security rule to review"
       (let [res (resolve/resolve {:checks [(assoc-in os-rule ["default_placement" "on_capability_gap"] "degrade_to_advisory")]
                                   :policy base-policy
                                   :registry reg})]
         (is (result/ok? res))
         (let [entry (first (get-in res [:value :effective-enforcement "targets" "opencode" "in_loop"]))]
-          (is (= "advisory" (get entry "mode")))
+          (is (= "review" (get entry "mode")))
           (is (= "bypassable_deterministic" (get entry "enforcement_strength"))))))
 
     (testing "strategy: degrade_to_advisory on security/safety rule -> rejected fail-closed"
@@ -458,10 +458,10 @@
           err-summary (get-in ee ["rule_summary" "sec/blocking"])]
       (is (result/ok? (schema/validate "check-plan" plan)))
       (is (result/ok? (schema/validate "effective-enforcement" ee)))
-      (testing "check-plan preserves per-rule rule_modes"
-        (is (= {"sec/blocking" "error" "sec/warn-only" "warn"}
+      (testing "check-plan preserves per-rule canonical rule_modes (via legacy shim)"
+        (is (= {"sec/blocking" "block" "sec/warn-only" "remind"}
                (get-in plan ["stages" "nix-check" "tools" "statix" "rule_modes"])))
-        (is (= {"style/advisory-only" "advisory"}
+        (is (= {"style/advisory-only" "review"}
                (get-in plan ["stages" "pre-commit" "tools" "ruff" "rule_modes"]))))
       (testing "warn and advisory placements are excluded from enforced_buckets and non-bypassable anchors"
         (is (= [] (get warn-summary "enforced_buckets")))
@@ -493,7 +493,7 @@
   (gen/elements ["github" "forgejo" "local-nix"]))
 
 (def ^:private gen-mode
-  (gen/elements ["error" "warn" "advisory" "off"]))
+  (gen/elements ["block" "remind" "review" "off"]))
 
 (def ^:private gen-modality
   (gen/elements ["deterministic" "hybrid" "inferential" "human_gate"]))

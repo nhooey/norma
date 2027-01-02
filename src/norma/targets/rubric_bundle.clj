@@ -393,15 +393,24 @@
         (let [globs (get trigger "path_globs")
               ast-grep (get trigger "ast_grep")
               ast-ref (or (get trigger "ast_grep_rule_ref") (get trigger "ast_grep_rules"))
+              from-rules (get trigger "from_rules")
+              min-sev (get trigger "min_severity")
+              baseline-states (get trigger "baseline_states")
+              metric-thresholds (get trigger "metric_thresholds")
               has-globs? (and (sequential? globs) (seq globs))
               has-ast? (and (map? ast-grep)
                             (non-blank-string? (get ast-grep "language"))
                             (non-blank-string? (get ast-grep "pattern")))
               has-ast-ref? (or (non-blank-string? ast-ref)
-                               (and (sequential? ast-ref) (seq ast-ref)))]
-          (if-not (or has-globs? has-ast? has-ast-ref?)
+                               (and (sequential? ast-ref) (seq ast-ref)))
+              has-from-rules? (and (sequential? from-rules) (seq from-rules))
+              has-min-sev? (non-blank-string? min-sev)
+              has-bstate? (and (sequential? baseline-states) (seq baseline-states))
+              has-metrics? (and (map? metric-thresholds) (seq metric-thresholds))]
+          (if-not (or has-globs? has-ast? has-ast-ref?
+                      has-from-rules? has-min-sev? has-bstate? has-metrics?)
             (result/err :rubric/invalid-trigger
-                        "trigger must declare at least one of path_globs, ast_grep, or ast_grep_rule_ref"
+                        "trigger must declare at least one of path_globs, ast_grep, ast_grep_rule_ref, from_rules, min_severity, baseline_states, or metric_thresholds"
                         (conj path "trigger"))
             (result/ok
              (cond-> {}
@@ -411,7 +420,11 @@
                (assoc "ast_grep_rule_ref" (get trigger "ast_grep_rule_ref"))
                (and (sequential? (get trigger "ast_grep_rules"))
                     (seq (get trigger "ast_grep_rules")))
-               (assoc "ast_grep_rules" (vec (sort (distinct (get trigger "ast_grep_rules")))))))))))))
+               (assoc "ast_grep_rules" (vec (sort (distinct (get trigger "ast_grep_rules")))))
+               has-from-rules? (assoc "from_rules" (vec (sort (distinct from-rules))))
+               has-min-sev? (assoc "min_severity" min-sev)
+               has-bstate? (assoc "baseline_states" (vec (sort (distinct baseline-states))))
+               has-metrics? (assoc "metric_thresholds" (into (sorted-map) metric-thresholds))))))))))
 
 (defn- compose-judge-fields
   [stage-ctx source meta-overrides is-agent? path]

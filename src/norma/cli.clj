@@ -10,6 +10,7 @@
    [babashka.fs :as fs]
    [clojure.java.io :as io]
    [clojure.string :as str]
+   [norma.baseline :as baseline]
    [norma.capabilities :as caps]
    [norma.catalog :as catalog]
    [norma.codec.json :as json]
@@ -51,6 +52,7 @@
        "  audit-wiring   Audit observed repository hook and CI wiring read-only\n"
        "  check          Check .norma/ for drift without mutating disk\n"
        "  run            Execute one lifecycle stage from .norma/check-plan.yaml\n"
+       "  baseline       Manage offline ratchet baselines (baseline update)\n"
        "  verify         Validate policy, catalogs, .norma/ drift, and wiring\n"
        "  config show    Show shipped configuration --defaults\n"
        "  schema export  Export offline Draft 2020-12 JSON Schemas to --out <dir>\n"
@@ -164,6 +166,40 @@
       (str path)
       (str (fs/path (or base-dir ".") path)))))
 
+(defn- load-exception-files
+  "Load explicitly declared `exception_files` from `policy` (zero recursive auto-discovery)."
+  [repo-dir policy]
+  (let [files (vec (or (get policy "exception_files") []))]
+    (if (empty? files)
+      (result/ok policy)
+      (result/let-ok
+       [loaded-lists
+        (result/collect
+         (map (fn [rel-path]
+                (let [abs-path (resolve-path-against repo-dir rel-path)
+                      lower (str/lower-case abs-path)]
+                  (result/let-ok
+                   [raw (sio/read-utf8-file abs-path)
+                    parsed (if (str/ends-with? lower ".json")
+                             (json/parse-string raw)
+                             (yaml/parse-string raw))
+                    _ (defaults/check-untrusted-commands {:layer :repo :source abs-path :data parsed})]
+                   (cond
+                     (and (map? parsed) (sequential? (get parsed "exceptions")))
+                     (result/ok (vec (get parsed "exceptions")))
+
+                     (sequential? parsed)
+                     (result/ok (vec parsed))
+
+                     :else
+                     (result/err :schema/invalid-value
+                                 (str "Exception file '" rel-path "' must contain a top-level 'exceptions' list or list of exceptions")
+                                 ["exception_files" rel-path])))))
+              files))]
+       (let [merged (into (vec (or (get policy "exceptions") []))
+                          (apply concat loaded-lists))]
+         (schema/validate "norma-policy" (assoc policy "exceptions" merged)))))))
+
 (defn- load-policy-file
   [repo-dir policy-arg]
   (let [p-path (resolve-path-against repo-dir (or policy-arg "norma.yaml"))
@@ -174,8 +210,9 @@
                (json/parse-string raw)
                (yaml/parse-string raw))
       _ (defaults/check-untrusted-commands {:layer :repo :source p-path :data parsed})
-      valid (schema/validate "norma-policy" parsed)]
-     (result/ok valid))))
+      valid (schema/validate "norma-policy" parsed)
+      with-excs (load-exception-files repo-dir valid)]
+     (result/ok with-excs))))
 
 (defn- load-catalogs
   [repo-dir policy opts]
@@ -249,9 +286,10 @@
       observed-configs (if (fs/directory? (fs/path repo-dir))
                          (wiring/read-observed-configs repo-dir {:registry registry :policy policy})
                          (result/ok {}))
-      placements (resolve/resolve-placements {:catalog cat
-                                              :policy policy
-                                              :registry registry})
+      placements (resolve/resolve-placements (cond-> {:catalog cat
+                                                      :policy policy
+                                                      :registry registry}
+                                               (:as-of opts) (assoc :as-of (:as-of opts))))
       audit-res (wiring/audit-wiring {:observed-files observed-configs
                                       :policy policy
                                       :check-plan (:check-plan placements)
@@ -451,6 +489,10 @@
                                  :changed-from (:changed-from opts)
                                  :veto-count veto-count
                                  :runners-config (:runners-config opts)
+                                 :ingest-sarif (:ingest-sarif opts)
+                                 :baseline (:baseline opts)
+                                 :ratchet (:ratchet opts)
+                                 :as-of (:as-of opts)
                                  :env (or env {})}
                           exec-fn (assoc :exec-fn exec-fn)
                           lock-dir (assoc :lock-dir lock-dir)))]
@@ -476,6 +518,52 @@
     (if (result/ok? res)
       (:value res)
       (err-response res))))
+
+(defn- cmd-baseline-update
+  [{:keys [opts]}]
+  (let [from-path (:from opts)
+        out-path (or (:out opts) ".norma/baseline.yaml")
+        repo-dir (or (:repo opts) ".")
+        fmt (normalize-format (:format opts)
+                              (if (str/ends-with? (str/lower-case out-path) ".json")
+                                "json"
+                                "yaml"))]
+    (cond
+      (or (nil? from-path) (str/blank? (str from-path)))
+      (usage-err "baseline update requires --from <report.yaml|report.sarif>")
+
+      (not (contains? #{"yaml" "json"} fmt))
+      (usage-err (str "Unsupported format '" fmt "' for baseline update (expected yaml or json)"))
+
+      :else
+      (let [resolved-from (resolve-path-against repo-dir from-path)
+            resolved-out (resolve-path-against repo-dir out-path)
+            lower-from (str/lower-case resolved-from)
+            file-lines-fn (fn [rel-path]
+                            (let [abs (resolve-path-against repo-dir rel-path)]
+                              (when (fs/regular-file? (fs/path abs))
+                                (let [r (sio/read-utf8-file abs)]
+                                  (when (result/ok? r)
+                                    (vec (str/split-lines (:value r))))))))
+            res (result/let-ok
+                 [raw (sio/read-utf8-file resolved-from)
+                  parsed (if (or (str/ends-with? lower-from ".json")
+                                 (str/ends-with? lower-from ".sarif"))
+                           (json/parse-string raw)
+                           (yaml/parse-string raw))
+                  canon (baseline/canonicalize-baseline parsed file-lines-fn)
+                  rendered (if (= fmt "json")
+                             (json/emit-string canon {:pretty? true})
+                             (yaml/emit-string canon))
+                  _ (sio/write-file-atomic! resolved-out rendered)]
+                 (result/ok {:out resolved-out
+                             :count (count (get canon "findings" []))}))]
+        (if (result/ok? res)
+          {:exit 0
+           :stdout (str "Updated baseline " (:out (:value res))
+                        " (" (:count (:value res)) " findings)\n")
+           :stderr ""}
+          (err-response res))))))
 
 (defn- cmd-config-show
   [{:keys [opts]}]
@@ -560,12 +648,12 @@
    :harness-specs {:desc "Path to pinned agent-harness-specs registry"}
    :forge-specs {:desc "Path to external forge/runner capability snapshots"}
    :repo {:desc "Repository root directory"}
+   :as-of {:desc "Explicit ISO-8601 date/timestamp for deterministic exception expiry"}
    :format {:desc "Output format"}})
 
 (def ^:private resolve-spec
   (merge common-resolve-spec
-         {:out {:desc "Managed output directory (default .norma)"}
-          :as-of {:desc "Explicit ISO-8601 timestamp"}}))
+         {:out {:desc "Managed output directory (default .norma)"}}))
 
 (def ^:private check-spec
   (merge common-resolve-spec
@@ -582,7 +670,17 @@
    :format {:desc "Report format (human|yaml|json|sarif|markdown-comment)"}
    :out {:desc "Optional output file for rendered report"}
    :runners-config {:desc "Path to trusted external runners.yaml"}
+   :ingest-sarif {:coerce [] :desc "Ingest pre-produced SARIF 2.1.0 file as <tool>=<path> (repeatable)"}
+   :baseline {:desc "Path to compact baseline YAML/JSON or SARIF 2.1.0 file for ratchet diffing"}
+   :ratchet {:desc "Ratchet policy override (none|fail_on_new|fail_on_increase)"}
+   :as-of {:desc "Explicit ISO-8601 date/timestamp for deterministic exception expiry"}
    :veto-count {:coerce :long :desc "Current turn-end veto count"}})
+
+(def ^:private baseline-update-spec
+  {:from {:desc "Source stage-report YAML/JSON or SARIF 2.1.0 file"}
+   :out {:desc "Destination baseline file (default .norma/baseline.yaml)"}
+   :repo {:desc "Repository root directory"}
+   :format {:desc "Output format (yaml|json)"}})
 
 (def ^:private config-show-spec
   {:defaults {:coerce :boolean :desc "Show shipped defaults"}
@@ -636,6 +734,9 @@
                 {:cmds ["run"]
                  :spec run-spec
                  :fn (fn [m] (cmd-run m ctx))}
+                {:cmds ["baseline" "update"]
+                 :spec baseline-update-spec
+                 :fn (fn [m] (cmd-baseline-update m))}
                 {:cmds ["config" "show"]
                  :spec config-show-spec
                  :fn (fn [m] (cmd-config-show m))}
