@@ -17,6 +17,26 @@
 ;; Shared reusable definitions (`:norma.defs/*`)
 ;; ---------------------------------------------------------------------------
 
+(def legacy-enforcement-mode->canonical
+  "1-cascade deprecation shim mapping legacy enforcement modes to canonical modes."
+  {"error" "block"
+   "warn" "remind"
+   "advisory" "review"})
+
+(def canonical-enforcement-modes
+  "Canonical enforcement mode values."
+  #{"off" "remind" "review" "block"})
+
+(defn canonicalize-enforcement-mode
+  "Normalize an enforcement mode onto the canonical `{off, remind, review, block}` enum."
+  [mode]
+  (get legacy-enforcement-mode->canonical mode mode))
+
+(defn blocking-enforcement-mode?
+  "Return true when `mode` (canonical or legacy) represents blocking enforcement (`block` / `error`)."
+  [mode]
+  (= "block" (canonicalize-enforcement-mode mode)))
+
 (def defs-registry
   "Shared closed primitive, enum, and composite Malli definitions exported as `defs`."
   {:norma.defs/schema_version
@@ -53,7 +73,7 @@
    [:enum "safe" "unsafe" "none"]
 
    :norma.defs/enforcement_mode
-   [:enum "error" "warn" "advisory" "off"]
+   [:enum "off" "remind" "review" "block" "error" "warn" "advisory"]
 
    :norma.defs/wiring_status
    [:enum "verified" "unverified" "missing"]
@@ -120,13 +140,31 @@
     ["min_judges" [:int {:min 1}]]
     ["quorum" [:int {:min 1}]]]
 
+   :norma.defs/baseline_state
+   [:enum "new" "unchanged" "updated" "absent"]
+
+   :norma.defs/ratchet_mode
+   [:enum "none" "fail_on_new" "fail_on_increase"]
+
+   :norma.defs/metric_threshold
+   [:map {:closed true}
+    [">" {:optional true} number?]
+    [">=" {:optional true} number?]
+    ["delta_>" {:optional true} number?]
+    ["delta_>=" {:optional true} number?]]
+
    :norma.defs/hybrid_trigger
    [:map {:closed true}
     ["path_globs" {:optional true} [:vector {:min 1} [:ref :norma.defs/non_empty_string]]]
     ["ast_grep" {:optional true}
      [:map {:closed true}
       ["language" [:ref :norma.defs/non_empty_string]]
-      ["pattern" [:ref :norma.defs/non_empty_string]]]]]
+      ["pattern" [:ref :norma.defs/non_empty_string]]]]
+    ["from_rules" {:optional true} [:vector {:min 1} [:ref :norma.defs/rule_id]]]
+    ["min_severity" {:optional true} [:ref :norma.defs/finding_severity]]
+    ["baseline_states" {:optional true} [:vector {:min 1} [:ref :norma.defs/baseline_state]]]
+    ["metric_thresholds" {:optional true}
+     [:map-of [:ref :norma.defs/non_empty_string] [:ref :norma.defs/metric_threshold]]]]
 
    :norma.defs/holdout_attestation
    [:map {:closed true}
@@ -335,7 +373,10 @@
    ["timeout_ms" {:optional true} [:int {:min 100}]]
    ["autofix" {:optional true} [:ref :norma.defs/autofix]]
    ["fail_policy" {:optional true} [:ref :norma.defs/fail_policy]]
-   ["wiring_required" {:optional true} :boolean]])
+   ["wiring_required" {:optional true} :boolean]
+   ["baseline" {:optional true} [:ref :norma.defs/non_empty_string]]
+   ["ratchet" {:optional true} [:ref :norma.defs/ratchet_mode]]
+   ["fail_on_stale_baseline" {:optional true} :boolean]])
 
 (def ^:private policy-rule-override-schema
   [:map {:closed true}
@@ -344,12 +385,27 @@
    ["autofix" {:optional true} [:ref :norma.defs/autofix]]
    ["on_capability_gap" {:optional true} [:ref :norma.defs/on_capability_gap]]
    ["max_vetoes" {:optional true} [:int {:min 1}]]
-   ["failure_policy" {:optional true} [:ref :norma.defs/failure_policy]]])
+   ["failure_policy" {:optional true} [:ref :norma.defs/failure_policy]]
+   ["ratchet" {:optional true} [:ref :norma.defs/ratchet_mode]]
+   ["allow_inline_directives" {:optional true} :boolean]])
+
+(def ^:private policy-exception-lines-schema
+  [:map {:closed true}
+   ["start" [:int {:min 1}]]
+   ["end" [:int {:min 1}]]])
 
 (def ^:private policy-exception-schema
   [:map {:closed true}
+   ["id" {:optional true} [:ref :norma.defs/non_empty_string]]
    ["rule_id" [:ref :norma.defs/rule_id]]
+   ["action" {:optional true} [:enum "relax" "suppress"]]
+   ["target_mode" {:optional true} [:enum "remind" "review" "warn" "advisory"]]
+   ["paths" {:optional true} [:vector {:min 1} [:ref :norma.defs/non_empty_string]]]
+   ["lines" {:optional true} policy-exception-lines-schema]
+   ["fingerprint" {:optional true} [:ref :norma.defs/non_empty_string]]
    ["reason" [:ref :norma.defs/non_empty_string]]
+   ["audit_reason" {:optional true} [:ref :norma.defs/non_empty_string]]
+   ["mitigation" {:optional true} [:ref :norma.defs/non_empty_string]]
    ["approved_by" [:ref :norma.defs/non_empty_string]]
    ["expires_at" {:optional true} [:ref :norma.defs/non_empty_string]]
    ["scope" {:optional true} [:ref :norma.defs/scope]]])
@@ -397,6 +453,7 @@
    ["stages" {:optional true} [:map-of [:ref :norma.defs/alias_key] policy-stage-override-schema]]
    ["rules" {:optional true} [:map-of [:ref :norma.defs/rule_id] policy-rule-override-schema]]
    ["exceptions" {:optional true} [:vector policy-exception-schema]]
+   ["exception_files" {:optional true} [:vector [:ref :norma.defs/non_empty_string]]]
    ["external_enforcers" {:optional true} [:map-of [:ref :norma.defs/alias_key] external-enforcer-schema]]])
 
 ;; ---------------------------------------------------------------------------
@@ -438,6 +495,9 @@
    ["timeout_ms" [:int {:min 100}]]
    ["fail_policy" [:ref :norma.defs/fail_policy]]
    ["max_vetoes" {:optional true} [:int {:min 1}]]
+   ["baseline" {:optional true} [:ref :norma.defs/non_empty_string]]
+   ["ratchet" {:optional true} [:ref :norma.defs/ratchet_mode]]
+   ["fail_on_stale_baseline" {:optional true} :boolean]
    ["tools" [:map-of [:ref :norma.defs/alias_key] planned-tool-schema]]])
 
 (def ^:private root-projection-schema
@@ -473,7 +533,8 @@
    ["stages" [:map-of [:ref :norma.defs/alias_key] planned-stage-schema]]
    ["root_projections" {:optional true} [:vector root-projection-schema]]
    ["fallbacks" {:optional true} [:vector fallback-transition-schema]]
-   ["diagnostics" {:optional true} [:vector plan-diagnostic-schema]]])
+   ["diagnostics" {:optional true} [:vector plan-diagnostic-schema]]
+   ["exceptions" {:optional true} [:vector policy-exception-schema]]])
 
 ;; ---------------------------------------------------------------------------
 ;; 5. effective-enforcement
@@ -485,7 +546,7 @@
    ["stage" [:ref :norma.defs/alias_key]]
    ["tool" [:ref :norma.defs/alias_key]]
    ["mode" [:ref :norma.defs/enforcement_mode]]
-   ["kind" {:optional true} [:enum "fail" "review"]]
+   ["kind" {:optional true} [:enum "fail" "review" "informational"]]
    ["wiring_status" [:ref :norma.defs/wiring_status]]
    ["fail_policy" [:ref :norma.defs/fail_policy]]
    ["enforcement_strength" [:ref :norma.defs/enforcement_strength]]
@@ -535,14 +596,23 @@
    ["warnings" [:int {:min 0}]]
    ["advisory" [:int {:min 0}]]
    ["fixed" [:int {:min 0}]]
-   ["skipped" [:int {:min 0}]]])
+   ["skipped" [:int {:min 0}]]
+   ["resolved" {:optional true} [:int {:min 0}]]
+   ["suppressed" {:optional true} [:int {:min 0}]]])
+
+(def ^:private finding-suppression-schema
+  [:map {:closed true}
+   ["kind" [:enum "inSource" "external"]]
+   ["status" [:enum "accepted" "underReview" "rejected"]]
+   ["justification" [:ref :norma.defs/non_empty_string]]
+   ["exception_id" {:optional true} [:ref :norma.defs/non_empty_string]]])
 
 (def ^:private report-finding-schema
   [:map {:closed true}
    ["rule_id" [:ref :norma.defs/rule_id]]
    ["tool" [:ref :norma.defs/alias_key]]
    ["severity" [:ref :norma.defs/finding_severity]]
-   ["kind" {:optional true} [:enum "fail" "review"]]
+   ["kind" {:optional true} [:enum "fail" "review" "informational"]]
    ["message" [:ref :norma.defs/non_empty_string]]
    ["enforcement_strength" [:ref :norma.defs/enforcement_strength]]
    ["path" {:optional true} [:ref :norma.defs/non_empty_string]]
@@ -551,6 +621,12 @@
    ["end_line" {:optional true} [:int {:min 1}]]
    ["end_column" {:optional true} [:int {:min 1}]]
    ["autofix_applied" {:optional true} :boolean]
+   ["partial_fingerprints" {:optional true}
+    [:map-of [:ref :norma.defs/non_empty_string] [:ref :norma.defs/non_empty_string]]]
+   ["fingerprint" {:optional true} [:ref :norma.defs/non_empty_string]]
+   ["baseline_state" {:optional true} [:ref :norma.defs/baseline_state]]
+   ["relaxed_from" {:optional true} [:ref :norma.defs/finding_severity]]
+   ["suppression" {:optional true} finding-suppression-schema]
    ["provenance_ref" {:optional true} [:ref :norma.defs/non_empty_string]]
    ["traces_to" {:optional true} [:ref :norma.defs/traces_to]]])
 
@@ -565,6 +641,8 @@
    ["duration_ms" [:int {:min 0}]]
    ["summary" report-summary-schema]
    ["findings" [:vector report-finding-schema]]
+   ["metrics" {:optional true} [:map-of [:ref :norma.defs/non_empty_string] number?]]
+   ["metric_deltas" {:optional true} [:map-of [:ref :norma.defs/non_empty_string] number?]]
    ["provenance_ref" {:optional true} [:ref :norma.defs/non_empty_string]]
    ["traces_to" {:optional true} [:ref :norma.defs/traces_to]]])
 
@@ -593,7 +671,10 @@
      ["shared_build_cache_policy" [:enum "warn" "error" "collapse"]]
      ["default_autofix" [:ref :norma.defs/autofix]]
      ["default_scope" [:ref :norma.defs/scope]]
-     ["default_cost_class" [:ref :norma.defs/cost_class]]]]
+     ["default_cost_class" [:ref :norma.defs/cost_class]]
+     ["default_allow_inline_directives" :boolean]
+     ["stale_suppression_mode" [:ref :norma.defs/enforcement_mode]]
+     ["expired_exception_mode" [:ref :norma.defs/enforcement_mode]]]]
    ["limits"
     [:map {:closed true}
      ["max_input_bytes" [:int {:min 1024}]]
@@ -604,7 +685,9 @@
      ["max_fallback_hops" [:int {:min 1}]]
      ["max_autofix_lock_wait_ms" [:int {:min 100}]]
      ["max_parallel_tools" [:int {:min 1}]]
-     ["default_inferential_token_budget" [:int {:min 256}]]]]
+     ["default_inferential_token_budget" [:int {:min 256}]]
+     ["max_hook_context_chars" [:int {:min 128}]]
+     ["max_evidence_findings" [:int {:min 1}]]]]
    ["fallback_ladders"
     [:map {:closed true}
      ["capability_layers" [:vector {:min 1} [:ref :norma.defs/non_empty_string]]]
@@ -650,7 +733,49 @@
     [:map-of {:min 0} [:ref :norma.defs/alias_key] external-enforcer-schema]]])
 
 ;; ---------------------------------------------------------------------------
-;; 8. defs container schema (for exporting defs.schema.json)
+;; 8. baseline (compact offline ratchet snapshot `.norma/baseline.yaml`)
+;; ---------------------------------------------------------------------------
+
+(def ^:private baseline-finding-schema
+  [:map {:closed true}
+   ["fingerprint" [:ref :norma.defs/non_empty_string]]
+   ["rule_id" [:ref :norma.defs/rule_id]]
+   ["tool" [:ref :norma.defs/alias_key]]
+   ["path" {:optional true} [:ref :norma.defs/non_empty_string]]
+   ["severity" [:ref :norma.defs/finding_severity]]])
+
+(def baseline-schema
+  "Closed Malli schema for compact offline `.norma/baseline.yaml` ratchet snapshots."
+  [:map {:closed true}
+   ["schema_version" [:ref :norma.defs/schema_version]]
+   ["findings" [:vector baseline-finding-schema]]
+   ["metrics" {:optional true} [:map-of [:ref :norma.defs/non_empty_string] number?]]])
+
+;; ---------------------------------------------------------------------------
+;; 9. runners-config (trusted `$XDG_CONFIG_HOME/norma/runners.yaml`)
+;; ---------------------------------------------------------------------------
+
+(def ^:private trusted-runner-entry-schema
+  [:or
+   [:vector {:min 1} [:ref :norma.defs/non_empty_string]]
+   [:map {:closed true}
+    ["argv" [:vector {:min 1} [:ref :norma.defs/non_empty_string]]]]])
+
+(def ^:private trusted-sarif-tool-entry-schema
+  [:map {:closed true}
+   ["argv" [:vector {:min 1} [:ref :norma.defs/non_empty_string]]]
+   ["protocol" {:optional true} [:enum "sarif-2.1.0"]]
+   ["input" {:optional true} [:enum "stdin_json" "cli_args"]]
+   ["config_flag" {:optional true} [:ref :norma.defs/non_empty_string]]])
+
+(def runners-config-schema
+  "Closed Malli schema for trusted `runners.yaml` external runner and SARIF 2.1.0 tool adapters."
+  [:map {:closed true}
+   ["runners" {:optional true} [:map-of [:ref :norma.defs/alias_key] trusted-runner-entry-schema]]
+   ["tools" {:optional true} [:map-of [:ref :norma.defs/alias_key] trusted-sarif-tool-entry-schema]]])
+
+;; ---------------------------------------------------------------------------
+;; 10. defs container schema (for exporting defs.schema.json)
 ;; ---------------------------------------------------------------------------
 
 (def defs-schema
@@ -671,10 +796,12 @@
    "check-plan" check-plan-schema
    "effective-enforcement" effective-enforcement-schema
    "stage-report" stage-report-schema
-   "config" config-schema})
+   "config" config-schema
+   "baseline" baseline-schema
+   "runners-config" runners-config-schema})
 
 (def schema-names
-  "Ordered vector of all 8 canonical schema names."
+  "Ordered vector of all 10 canonical schema names."
   ["defs"
    "check-fragments"
    "norma-policy"
@@ -682,7 +809,9 @@
    "check-plan"
    "effective-enforcement"
    "stage-report"
-   "config"])
+   "config"
+   "baseline"
+   "runners-config"])
 
 (def registry
   "Complete Malli registry merging default schemas with `:norma.defs/*` definitions."

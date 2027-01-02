@@ -1,0 +1,12 @@
+runners:
+  prompt_judge:
+    argv:
+      - "norma-judge"
+      - "--mode=json"
+tools:
+  deadnix:
+    argv:
+      - "deadnix-sarif"
+    protocol: "sarif-2.1.0"
+    input: "cli_args"
+    config_flag: "--config"

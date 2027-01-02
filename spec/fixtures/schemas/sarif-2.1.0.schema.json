@@ -26,6 +26,35 @@
       "type": "string",
       "enum": ["none", "note", "warning", "error"]
     },
+    "kind": {
+      "type": "string",
+      "enum": ["notApplicable", "pass", "fail", "review", "open", "informational"]
+    },
+    "baselineState": {
+      "type": "string",
+      "enum": ["new", "unchanged", "updated", "absent"]
+    },
+    "suppression": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["inSource", "external"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["accepted", "underReview", "rejected"]
+        },
+        "justification": {
+          "type": "string"
+        },
+        "properties": {
+          "type": "object"
+        }
+      }
+    },
     "message": {
       "type": "object",
       "additionalProperties": false,
@@ -168,6 +197,9 @@
           "type": "string",
           "minLength": 1
         },
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
         "level": {
           "$ref": "#/$defs/level"
         },
@@ -179,6 +211,24 @@
           "items": {
             "$ref": "#/$defs/location"
           }
+        },
+        "partialFingerprints": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "baselineState": {
+          "$ref": "#/$defs/baselineState"
+        },
+        "suppressions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/suppression"
+          }
+        },
+        "properties": {
+          "type": "object"
         }
       }
     },
@@ -195,6 +245,9 @@
           "items": {
             "$ref": "#/$defs/result"
           }
+        },
+        "properties": {
+          "type": "object"
         }
       }
     }

@@ -180,6 +180,7 @@
       (map? placement)
       (-> placement
           (assoc-default "mode" default-mode)
+          (update "mode" schema/canonicalize-enforcement-mode)
           (assoc-default "stages" default-stages))
 
       :else placement)))
@@ -345,9 +346,17 @@
         has-ast? (and (map? ast-grep)
                       (non-blank-string? (get ast-grep "language"))
                       (non-blank-string? (get ast-grep "pattern")))
-        trigger-errs (when-not (or has-globs? has-ast?)
+        has-from-rules? (and (sequential? (get trigger "from_rules"))
+                             (seq (get trigger "from_rules")))
+        has-min-sev? (non-blank-string? (get trigger "min_severity"))
+        has-bstate? (and (sequential? (get trigger "baseline_states"))
+                         (seq (get trigger "baseline_states")))
+        has-metrics? (and (map? (get trigger "metric_thresholds"))
+                          (seq (get trigger "metric_thresholds")))
+        trigger-errs (when-not (or has-globs? has-ast? has-from-rules?
+                                   has-min-sev? has-bstate? has-metrics?)
                        [(result/error :catalog/invalid-modality
-                                      "hybrid check trigger must declare at least one of path_globs or ast_grep"
+                                      "hybrid check trigger must declare at least one of path_globs, ast_grep, from_rules, min_severity, baseline_states, or metric_thresholds"
                                       (conj path "trigger"))])
         delegate (get check "delegate")
         del-path (conj path "delegate")

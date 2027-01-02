@@ -54,11 +54,13 @@ compare_cmd() {
   fi
   sed -E 's/\([0-9]+ms\)/(<ms>)/g' "${ref_out}" > "${ref_out}.norm"
   sed -E 's/\([0-9]+ms\)/(<ms>)/g' "${tgt_out}" > "${tgt_out}.norm"
+  sed -E 's/\([0-9]+ms\)/(<ms>)/g' "${ref_err}" > "${ref_err}.norm"
+  sed -E 's/\([0-9]+ms\)/(<ms>)/g' "${tgt_err}" > "${tgt_err}.norm"
   if ! diff -u "${ref_out}.norm" "${tgt_out}.norm"; then
     echo "FAIL [${label}]: stdout mismatch between reference and target" >&2
     exit 1
   fi
-  if ! diff -u "${ref_err}" "${tgt_err}"; then
+  if ! diff -u "${ref_err}.norm" "${tgt_err}.norm"; then
     echo "FAIL [${label}]: stderr mismatch between reference and target" >&2
     exit 1
   fi
@@ -93,11 +95,13 @@ compare_repo_cmd() {
   fi
   sed -E 's/\([0-9]+ms\)/(<ms>)/g' "${ref_out}" > "${ref_out}.norm"
   sed -E 's/\([0-9]+ms\)/(<ms>)/g' "${tgt_out}" > "${tgt_out}.norm"
+  sed -E 's/\([0-9]+ms\)/(<ms>)/g' "${ref_err}" > "${ref_err}.norm"
+  sed -E 's/\([0-9]+ms\)/(<ms>)/g' "${tgt_err}" > "${tgt_err}.norm"
   if ! diff -u "${ref_out}.norm" "${tgt_out}.norm"; then
     echo "FAIL [${label}]: stdout mismatch between reference and target" >&2
     exit 1
   fi
-  if ! diff -u "${ref_err}" "${tgt_err}"; then
+  if ! diff -u "${ref_err}.norm" "${tgt_err}.norm"; then
     echo "FAIL [${label}]: stderr mismatch between reference and target" >&2
     exit 1
   fi

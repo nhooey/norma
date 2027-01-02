@@ -21,10 +21,14 @@ if [ "${normaEphemeral:-0}" = "1" ]; then
   "${normaBin}" "$@" > /dev/null
 fi
 
-"${normaBin}" run \
+set -- run \
   --stage nix-check \
   --repo "${work_repo}" \
   --dir "${normaOutDir}" \
   --format human
+[ -n "${normaRunnersConfig:-}" ] && set -- "$@" --runners-config "${normaRunnersConfig}"
+[ -n "${normaBaselineFile:-}" ] && set -- "$@" --baseline "${normaBaselineFile}"
+
+"${normaBin}" "$@"
 
 touch "${out}"

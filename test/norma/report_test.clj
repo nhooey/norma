@@ -9,6 +9,7 @@
    [norma.report :as report]
    [norma.result :as result]
    [norma.schema :as schema]
+   [norma.shell.runner :as runner]
    [norma.wiring :as wiring])
   (:import
    (com.networknt.schema InputFormat Schema SchemaRegistry SpecificationVersion)
@@ -200,3 +201,102 @@
           (is (result/ok? (json/parse-string (:value jsn))))
           (is (result/ok? md))
           (is (str/ends-with? (:value md) "\n")))))))
+
+(deftest apply-policy-modes-and-sarif-kind-lowering-test
+  (testing "apply-policy-modes projects canonical and legacy modes and preserves review kind"
+    (let [raw [{"rule_id" "r/block" "tool" "ruff" "severity" "warning" "message" "b" "enforcement_strength" "deterministic"}
+               {"rule_id" "r/remind" "tool" "ruff" "severity" "error" "message" "m" "enforcement_strength" "deterministic"}
+               {"rule_id" "r/review" "tool" "ruff" "severity" "error" "message" "v" "enforcement_strength" "deterministic"}
+               {"rule_id" "r/off" "tool" "ruff" "severity" "error" "message" "o" "enforcement_strength" "deterministic"}
+               {"rule_id" "r/legacy-err" "tool" "ruff" "severity" "warning" "message" "le" "enforcement_strength" "deterministic"}
+               {"rule_id" "r/legacy-warn" "tool" "ruff" "severity" "error" "message" "lw" "enforcement_strength" "deterministic"}
+               {"rule_id" "r/legacy-adv" "tool" "ruff" "severity" "error" "message" "la" "enforcement_strength" "deterministic"}
+               {"rule_id" "r/block-review" "tool" "rubric-bundle" "severity" "advisory" "kind" "review" "message" "br" "enforcement_strength" "inferential"}]
+          modes {"r/block" "block"
+                 "r/remind" "remind"
+                 "r/review" "review"
+                 "r/off" "off"
+                 "r/legacy-err" "error"
+                 "r/legacy-warn" "warn"
+                 "r/legacy-adv" "advisory"
+                 "r/block-review" "block"}
+          projected (runner/apply-policy-modes raw modes)
+          by-id (into {} (map (juxt #(get % "rule_id") identity)) projected)]
+      (is (nil? (get by-id "r/off")))
+      (is (= ["error" "fail"] [(get-in by-id ["r/block" "severity"]) (get-in by-id ["r/block" "kind"])]))
+      (is (= ["warning" "fail"] [(get-in by-id ["r/remind" "severity"]) (get-in by-id ["r/remind" "kind"])]))
+      (is (= ["advisory" "review"] [(get-in by-id ["r/review" "severity"]) (get-in by-id ["r/review" "kind"])]))
+      (is (= ["error" "fail"] [(get-in by-id ["r/legacy-err" "severity"]) (get-in by-id ["r/legacy-err" "kind"])]))
+      (is (= ["warning" "fail"] [(get-in by-id ["r/legacy-warn" "severity"]) (get-in by-id ["r/legacy-warn" "kind"])]))
+      (is (= ["advisory" "review"] [(get-in by-id ["r/legacy-adv" "severity"]) (get-in by-id ["r/legacy-adv" "kind"])]))
+      (is (= ["advisory" "review"] [(get-in by-id ["r/block-review" "severity"]) (get-in by-id ["r/block-review" "kind"])]))
+
+      (let [ir (report/build-stage-run-ir {:stage "pre-commit" :findings projected})
+            sarif (report/stage-run-ir->sarif-map ir)
+            results-by-id (into {} (map (juxt #(get % "ruleId") identity))
+                                (get-in sarif ["runs" 0 "results"]))
+            compiled (compile-sarif-schema)
+            sarif-json (:value (report/render ir "sarif"))]
+        (is (= ["fail" "error"] [(get-in results-by-id ["r/block" "kind"]) (get-in results-by-id ["r/block" "level"])]))
+        (is (= ["fail" "warning"] [(get-in results-by-id ["r/remind" "kind"]) (get-in results-by-id ["r/remind" "level"])]))
+        (is (= ["review" "none"] [(get-in results-by-id ["r/review" "kind"]) (get-in results-by-id ["r/review" "level"])]))
+        (is (= ["review" "none"] [(get-in results-by-id ["r/block-review" "kind"]) (get-in results-by-id ["r/block-review" "level"])]))
+        (is (empty? (vec (.validate compiled ^String sarif-json InputFormat/JSON))))))))
+
+(deftest advisory-hooks-and-bounded-context-test
+  (let [long-msg (apply str (repeat 12000 "x"))
+        advisory-ir (report/build-stage-run-ir
+                     {:stage "turn-end"
+                      :wiring_status "verified"
+                      :fail_policy "fail_open"
+                      :findings [{"rule_id" "style/review-note"
+                                  "tool" "rubric-bundle"
+                                  "severity" "advisory"
+                                  "kind" "review"
+                                  "message" long-msg
+                                  "enforcement_strength" "inferential"}]})]
+    (is (= "pass" (get-in advisory-ir [:stage_report "status"])))
+    (is (= 1 (get-in advisory-ir [:stage_report "summary" "advisory"])))
+
+    (testing "codex Stop never issues continuation veto for advisory findings"
+      (let [res (report/render-harness-envelope "codex" advisory-ir {:max-hook-context-chars 200})
+            env (:envelope (:value res))]
+        (is (= 0 (:exit-code (:value res))))
+        (is (true? (get env "continue")))
+        (is (nil? (get env "decision")))
+        (is (string? (get env "systemMessage")))
+        (is (<= (count (get env "systemMessage")) 200))))
+
+    (testing "claude-code emits bounded hookSpecificOutput.additionalContext"
+      (let [res (report/render-harness-envelope "claude-code" advisory-ir {:max-hook-context-chars 300})
+            env (:envelope (:value res))
+            ctx (get-in env ["hookSpecificOutput" "additionalContext"])]
+        (is (= 0 (:exit-code (:value res))))
+        (is (true? (get env "continue")))
+        (is (string? ctx))
+        (is (<= (count ctx) 300))))
+
+    (testing "grok-build caps additionalContext strictly below 10,000 chars"
+      (let [res (report/render-harness-envelope "grok-build" advisory-ir {:max-hook-context-chars 20000})
+            ctx (get-in (:envelope (:value res)) ["hookSpecificOutput" "additionalContext"])]
+        (is (= 0 (:exit-code (:value res))))
+        (is (< (count ctx) 10000))))
+
+    (testing "antigravity-cli PostToolUse supports portable additionalContext and native overwriteResult"
+      (let [post-ir (report/build-stage-run-ir
+                     {:stage "post-edit"
+                      :findings [{"rule_id" "style/hint" "tool" "ruff" "severity" "advisory"
+                                  "kind" "review" "message" "consider refactor" "enforcement_strength" "deterministic"}]})
+            portable (:envelope (:value (report/render-harness-envelope "antigravity-cli" post-ir)))
+            native (:envelope (:value (report/render-harness-envelope "antigravity-cli" post-ir {:native-overwrite? true})))]
+        (is (= "allow" (get portable "decision")))
+        (is (string? (get portable "additionalContext")))
+        (is (string? (get native "overwriteResult")))))
+
+    (testing "canonical-v1 emits bounded additional_context alongside findings"
+      (let [res (report/render advisory-ir "canonical-v1" {:max-hook-context-chars 250})
+            env (:envelope (:value res))]
+        (is (= 0 (:exit-code (:value res))))
+        (is (= "allow" (get env "decision")))
+        (is (string? (get env "additional_context")))
+        (is (<= (count (get env "additional_context")) 250))))))

@@ -9,7 +9,10 @@
 (set! *warn-on-reflection* true)
 
 (def ^:private mode->severity
-  {"error" "error"
+  {"block" "error"
+   "remind" "warning"
+   "review" "info"
+   "error" "error"
    "warn" "warning"
    "advisory" "info"})
 

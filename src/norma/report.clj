@@ -127,26 +127,39 @@
 
 (defn- compute-stage-summary
   [findings]
-  (reduce
-   (fn [acc f]
-     (let [sev (get f "severity")
-           fixed? (true? (get f "autofix_applied"))]
-       (cond-> (update acc "total" inc)
-         (= sev "error") (update "errors" inc)
-         (= sev "warning") (update "warnings" inc)
-         (or (= sev "advisory") (= sev "info")) (update "advisory" inc)
-         fixed? (update "fixed" inc))))
-   {"total" 0 "errors" 0 "warnings" 0 "advisory" 0 "fixed" 0 "skipped" 0}
-   findings))
+  (let [raw (reduce
+             (fn [acc f]
+               (let [suppressed? (some? (get f "suppression"))
+                     sev (get f "severity")
+                     kind (get f "kind")
+                     review? (= kind "review")
+                     fixed? (true? (get f "autofix_applied"))]
+                 (cond
+                   suppressed?
+                   (-> acc
+                       (update "total" inc)
+                       (update "suppressed" (fnil inc 0)))
+
+                   :else
+                   (cond-> (update acc "total" inc)
+                     (and (not review?) (= sev "error")) (update "errors" inc)
+                     (and (not review?) (= sev "warning")) (update "warnings" inc)
+                     (or review? (= sev "advisory") (= sev "info")) (update "advisory" inc)
+                     fixed? (update "fixed" inc)))))
+             {"total" 0 "errors" 0 "warnings" 0 "advisory" 0 "fixed" 0 "skipped" 0}
+             findings)]
+    raw))
 
 (defn build-stage-run-ir
   "Build/normalize a structured Stage Run report IR conforming to `:norma/StageReport`."
   [{:keys [stage status wiring_status fail_policy duration_ms findings summary
-           autofix_diff provenance_ref traces_to]
+           metrics metric_deltas autofix_diff provenance_ref traces_to]
     :as input}]
   (let [raw-stage (or stage (get input "stage") "pre-commit")
         raw-findings (vec (or findings (get input "findings") []))
         raw-summary (or summary (get input "summary") (compute-stage-summary raw-findings))
+        raw-metrics (or metrics (get input "metrics"))
+        raw-deltas (or metric_deltas (get input "metric_deltas"))
         raw-status (or status
                        (get input "status")
                        (cond
@@ -164,6 +177,12 @@
                          "duration_ms" raw-dur
                          "summary" raw-summary
                          "findings" raw-findings}
+                  (and (map? raw-metrics) (seq raw-metrics))
+                  (assoc "metrics" (into (sorted-map) raw-metrics))
+
+                  (and (map? raw-deltas) (seq raw-deltas))
+                  (assoc "metric_deltas" (into (sorted-map) raw-deltas))
+
                   (string? (or provenance_ref (get input "provenance_ref")))
                   (assoc "provenance_ref" (or provenance_ref (get input "provenance_ref")))
 
@@ -337,6 +356,25 @@
                  (some? region) (assoc "region" region))]
       [{"physicalLocation" phys}])))
 
+(defn- finding->sarif-kind-and-level
+  "Lower a normalized `norma` finding onto OASIS SARIF 2.1.0 `[kind level]`.
+
+  - `review` findings lower to `kind: \"review\", level: \"none\"`.
+  - `informational` findings lower to `kind: \"informational\", level: \"none\"`.
+  - `block` (`error`) findings lower to `kind: \"fail\", level: \"error\"`.
+  - `remind` (`warning`) findings lower to `kind: \"fail\", level: \"warning\"`."
+  [f]
+  (let [k (get f "kind")
+        sev (get f "severity")]
+    (cond
+      (= k "review") ["review" "none"]
+      (= k "informational") ["informational" "none"]
+      (= sev "error") ["fail" "error"]
+      (= sev "warning") ["fail" "warning"]
+      (= sev "advisory") ["review" "none"]
+      (= sev "info") ["informational" "none"]
+      :else [(or k "fail") (get severity->sarif-level sev "warning")])))
+
 (defn stage-run-ir->sarif-map
   "Project a `:stage-run` IR (or raw `stage-report` map) into an OASIS SARIF 2.1.0 map."
   [ir]
@@ -347,7 +385,7 @@
         rule-ids (vec (sort (distinct (keep #(get % "rule_id") findings))))
         rules (mapv (fn [rid]
                       (let [first-f (first (filter #(= rid (get % "rule_id")) findings))
-                            lvl (get severity->sarif-level (get first-f "severity") "warning")]
+                            [_ lvl] (finding->sarif-kind-and-level first-f)]
                         {"id" rid
                          "name" rid
                          "defaultConfiguration" {"level" lvl}
@@ -356,19 +394,38 @@
                     rule-ids)
         results (mapv (fn [f]
                         (let [locs (finding->sarif-location f)
-                              lvl (get severity->sarif-level (get f "severity") "warning")]
+                              [k lvl] (finding->sarif-kind-and-level f)
+                              fps (or (get f "partial_fingerprints")
+                                      (when-let [fp (get f "fingerprint")]
+                                        {"norma/v1/location_context" fp}))
+                              bstate (get f "baseline_state")
+                              supp (get f "suppression")
+                              sarif-supps (when (map? supp)
+                                            [(cond-> {"kind" (get supp "kind" "external")
+                                                      "status" (get supp "status" "accepted")
+                                                      "justification" (get supp "justification" "Policy exception")}
+                                               (string? (get supp "exception_id"))
+                                               (assoc "properties" {"exception_id" (get supp "exception_id")}))])]
                           (cond-> {"ruleId" (get f "rule_id")
+                                   "kind" k
                                    "level" lvl
                                    "message" {"text" (get f "message")}}
-                            (seq locs) (assoc "locations" locs))))
-                      findings)]
+                            (seq locs) (assoc "locations" locs)
+                            (and (map? fps) (seq fps)) (assoc "partialFingerprints" (into (sorted-map) fps))
+                            (string? bstate) (assoc "baselineState" bstate)
+                            (seq sarif-supps) (assoc "suppressions" sarif-supps))))
+                      findings)
+        metrics (get sr "metrics")
+        run-obj (cond-> {"tool" {"driver" {"name" "norma"
+                                           "version" (norma-version)
+                                           "informationUri" norma-info-uri
+                                           "rules" rules}}
+                         "results" results}
+                  (and (map? metrics) (seq metrics))
+                  (assoc "properties" {"norma_metrics" (into (sorted-map) metrics)}))]
     {"$schema" sarif-schema-uri
      "version" sarif-version
-     "runs" [{"tool" {"driver" {"name" "norma"
-                                "version" (norma-version)
-                                "informationUri" norma-info-uri
-                                "rules" rules}}
-              "results" results}]}))
+     "runs" [run-obj]}))
 
 (defn render-sarif
   "Render a `:stage-run` IR as canonical OASIS SARIF 2.1.0 JSON."
@@ -484,19 +541,69 @@
 ;; `--harness-protocol canonical-v1` and native harness hook envelopes
 ;; ---------------------------------------------------------------------------
 
+(def ^:const default-max-hook-context-chars
+  "Default upper bound for model-visible hook `additionalContext` strings."
+  4000)
+
+(def ^:const grok-max-hook-context-chars
+  "Hard upper bound for `grok-build` `additionalContext` (strictly below 10,000 chars)."
+  9999)
+
+(defn- truncate-context
+  [^String s max-chars]
+  (when (and (string? s) (not (str/blank? s)))
+    (let [limit (long (max 32 (or max-chars default-max-hook-context-chars)))
+          suffix "\n...[truncated]"]
+      (if (<= (count s) limit)
+        s
+        (str (subs s 0 (max 0 (- limit (count suffix)))) suffix)))))
+
+(defn- format-finding-line
+  [f]
+  (let [sev (get f "severity" "advisory")
+        kind (get f "kind")
+        tag (if (and kind (not= kind "fail"))
+              (str sev "/" kind)
+              sev)
+        loc (when-let [p (get f "path")]
+              (if-let [ln (get f "line")]
+                (str " (" p ":" ln ")")
+                (str " (" p ")")))]
+    (str "- [" tag "] [" (get f "rule_id") "]" (or loc "") " " (get f "message"))))
+
+(defn- build-non-blocking-context
+  [sr autofix-diff max-chars]
+  (let [findings (get sr "findings" [])
+        non-blocking (remove #(and (= "error" (get % "severity"))
+                                   (not= "review" (get % "kind")))
+                             findings)
+        parts (cond-> []
+                (seq non-blocking)
+                (conj (str "norma stage '" (get sr "stage") "' non-blocking findings:\n"
+                           (str/join "\n" (map format-finding-line non-blocking))))
+
+                (and (string? autofix-diff) (not (str/blank? autofix-diff)))
+                (conj autofix-diff))]
+    (when (seq parts)
+      (truncate-context (str/join "\n\n" parts) max-chars))))
+
 (defn- stage-decision-summary
   [sr]
   (let [status (get sr "status")
         findings (get sr "findings" [])
         blocking? (or (= status "fail") (= status "error"))
         warn? (= status "warn")
+        advisory? (and (not blocking?)
+                       (pos? (long (get-in sr ["summary" "advisory"] 0))))
         decision (cond
                    blocking? "deny"
                    warn? "warn"
                    :else "allow")
         reason (when (or blocking? warn?)
                  (let [relevant (if blocking?
-                                  (filter #(= "error" (get % "severity")) findings)
+                                  (filter #(and (= "error" (get % "severity"))
+                                                (not= "review" (get % "kind")))
+                                          findings)
                                   findings)
                        msgs (keep (fn [f]
                                     (str "[" (get f "rule_id") "] " (get f "message")))
@@ -507,6 +614,7 @@
     {:decision decision
      :blocking? blocking?
      :warn? warn?
+     :advisory? advisory?
      :reason reason}))
 
 (defn render-canonical-v1
@@ -522,7 +630,10 @@
                  "canonical-v1 envelope requires a :stage-run report IR")
      (let [sr (if (= :stage-run (:report_type ir)) (:stage_report ir) ir)
            autofix-diff (or (:autofix_diff opts) (:autofix_diff ir))
+           max-chars (or (:max-hook-context-chars opts) default-max-hook-context-chars)
            {:keys [decision blocking? reason]} (stage-decision-summary sr)
+           additional-ctx (when-not blocking?
+                            (build-non-blocking-context sr autofix-diff max-chars))
            exit-code (if blocking? 2 0)
            envelope (cond-> {"schema_version" "1.0"
                              "protocol" "canonical-v1"
@@ -532,6 +643,7 @@
                              "summary" (get sr "summary")
                              "findings" (get sr "findings" [])}
                       (some? reason) (assoc "reason" reason)
+                      (string? additional-ctx) (assoc "additional_context" additional-ctx)
                       (string? autofix-diff) (assoc "autofix_diff" autofix-diff))]
        (result/map-ok
         (json/emit-string envelope {:pretty? (boolean (:pretty? opts))})
@@ -545,10 +657,10 @@
   "Render a `:stage-run` IR as a native harness hook envelope for `harness-id`.
 
   Supported `harness-id` values:
-  - `\"claude-code\"` (exit `2` + stderr on deny, JSON stdout)
+  - `\"claude-code\"` (exit `2` + stderr on deny, JSON stdout; bounded `additionalContext` on `PreToolUse`, `PostToolUse`, `Stop`)
   - `\"antigravity-cli\"` (exit `0` + `{\"decision\": \"deny\"}` JSON contract; NEVER non-zero on policy deny)
-  - `\"codex\"` (exit `2` + stderr on deny, JSON stdout with `stopReason` / `hookSpecificOutput`)
-  - `\"grok-build\"` (exit `2` + stderr on deny, JSON stdout with `decision` / `hookSpecificOutput`)
+  - `\"codex\"` (exit `2` + stderr on deny, JSON stdout; `additionalContext` on `PreToolUse`/`PostToolUse`, non-veto `systemMessage` on `Stop`)
+  - `\"grok-build\"` (exit `2` + stderr on deny, JSON stdout; `additionalContext` strictly below 10,000 chars)
   - `\"canonical-v1\"` (delegates to `render-canonical-v1`)
 
   Returns `(result/ok {:exit-code N :stdout <json> :stderr <str|nil> :envelope <map>})`."
@@ -565,7 +677,10 @@
              stage (get sr "stage")
              hook-event (or (:hook-event opts) (get stage->native-hook-event stage "PreToolUse"))
              autofix-diff (or (:autofix_diff opts) (:autofix_diff ir))
-             {:keys [blocking? warn? reason]} (stage-decision-summary sr)
+             max-chars (long (or (:max-hook-context-chars opts) default-max-hook-context-chars))
+             {:keys [blocking? reason]} (stage-decision-summary sr)
+             additional-ctx (when-not blocking?
+                              (build-non-blocking-context sr autofix-diff max-chars))
              pretty? (boolean (:pretty? opts))]
          (case harness-id
            "claude-code"
@@ -578,11 +693,10 @@
                                                    "permissionDecision" "deny"
                                                    "permissionDecisionReason" reason}}
                             (cond-> {"continue" true}
-                              warn? (assoc "systemMessage" reason)
-                              (string? autofix-diff)
+                              (string? additional-ctx)
                               (assoc "hookSpecificOutput"
                                      {"hookEventName" hook-event
-                                      "additionalContext" autofix-diff})))]
+                                      "additionalContext" additional-ctx})))]
              (result/map-ok
               (json/emit-string envelope {:pretty? pretty?})
               (fn [stdout]
@@ -598,8 +712,16 @@
                             {"decision" "deny"
                              "reason" reason}
                             (cond-> {"decision" "allow"}
-                              warn? (assoc "systemMessage" reason)
-                              (string? autofix-diff) (assoc "additionalContext" autofix-diff)))]
+                              (and (string? additional-ctx) (= hook-event "PostToolUse")
+                                   (true? (:native-overwrite? opts)))
+                              (assoc "overwriteResult" additional-ctx)
+
+                              (and (string? additional-ctx) (= hook-event "PostToolUse")
+                                   (not (true? (:native-overwrite? opts))))
+                              (assoc "additionalContext" additional-ctx)
+
+                              (and (string? additional-ctx) (not= hook-event "PostToolUse"))
+                              (assoc "systemMessage" additional-ctx)))]
              (result/map-ok
               (json/emit-string envelope {:pretty? pretty?})
               (fn [stdout]
@@ -609,6 +731,7 @@
                  :envelope envelope})))
 
            "codex"
+           ;; Codex Stop lacks non-veto inject_context: never emit continue=false or decision=block for non-blocking findings.
            (let [exit-code (if blocking? 2 0)
                  envelope (if blocking?
                             {"continue" false
@@ -618,11 +741,13 @@
                                                    "permissionDecision" "deny"
                                                    "permissionDecisionReason" reason}}
                             (cond-> {"continue" true}
-                              warn? (assoc "systemMessage" reason)
-                              (string? autofix-diff)
+                              (and (string? additional-ctx) (= hook-event "Stop"))
+                              (assoc "systemMessage" additional-ctx)
+
+                              (and (string? additional-ctx) (not= hook-event "Stop"))
                               (assoc "hookSpecificOutput"
                                      {"hookEventName" hook-event
-                                      "additionalContext" autofix-diff})))]
+                                      "additionalContext" additional-ctx})))]
              (result/map-ok
               (json/emit-string envelope {:pretty? pretty?})
               (fn [stdout]
@@ -633,6 +758,9 @@
 
            "grok-build"
            (let [exit-code (if blocking? 2 0)
+                 grok-ctx (when-not blocking?
+                            (build-non-blocking-context sr autofix-diff
+                                                        (min max-chars grok-max-hook-context-chars)))
                  envelope (if blocking?
                             {"continue" false
                              "decision" "deny"
@@ -641,11 +769,10 @@
                                                    "permissionDecision" "deny"
                                                    "permissionDecisionReason" reason}}
                             (cond-> {"continue" true}
-                              warn? (assoc "systemMessage" reason)
-                              (string? autofix-diff)
+                              (string? grok-ctx)
                               (assoc "hookSpecificOutput"
                                      {"hookEventName" hook-event
-                                      "additionalContext" autofix-diff})))]
+                                      "additionalContext" grok-ctx})))]
              (result/map-ok
               (json/emit-string envelope {:pretty? pretty?})
               (fn [stdout]

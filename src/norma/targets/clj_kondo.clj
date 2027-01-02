@@ -8,7 +8,10 @@
 (set! *warn-on-reflection* true)
 
 (def ^:private mode->level
-  {"error" :error
+  {"block" :error
+   "remind" :warning
+   "review" :warning
+   "error" :error
    "warn" :warning
    "advisory" :warning})
 

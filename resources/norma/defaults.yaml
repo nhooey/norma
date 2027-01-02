@@ -19,8 +19,8 @@ output:
 
 # Default policy resolution and safety-invariant settings.
 policy:
-  # Default enforcement mode for resolved rules. Allowed: "error" | "warn" | "advisory" | "off".
-  default_enforcement_mode: "error"
+  # Default enforcement mode for resolved rules. Allowed: "off" | "remind" | "review" | "block" (legacy 1-cascade aliases: "error" | "warn" | "advisory").
+  default_enforcement_mode: "block"
   # Observed hook wiring status assumed when audit data is absent. Allowed: "verified" | "unverified" | "missing".
   default_wiring_status: "unverified"
   # Default hook failure policy when unspecified by capability snapshot. Allowed: "fail_open" | "fail_closed".
@@ -39,6 +39,12 @@ policy:
   default_scope: "file"
   # Default check execution cost class. Allowed: "instant" | "fast" | "medium" | "slow".
   default_cost_class: "fast"
+  # Default opt-in for inline norma:relax/region directives. Allowed: true | false.
+  default_allow_inline_directives: false
+  # Enforcement mode for stale scoped suppressions matching zero findings. Allowed: "off" | "remind" | "review" | "block".
+  stale_suppression_mode: "remind"
+  # Enforcement mode for expired policy exceptions evaluated against --as-of. Allowed: "off" | "remind" | "review" | "block".
+  expired_exception_mode: "block"
 
 # Operational safety bounds and execution limits.
 limits:
@@ -60,6 +66,10 @@ limits:
   max_parallel_tools: 4
   # Default token budget for inferential judge checks. Allowed: integer >= 256. Units: tokens.
   default_inferential_token_budget: 4096
+  # Maximum characters injected into model-visible hook additionalContext envelopes. Allowed: integer >= 128. Units: chars.
+  max_hook_context_chars: 4000
+  # Maximum Phase-1 findings forwarded as bounded stdin evidence to Phase-2 rubric-bundle runners. Allowed: integer >= 1. Units: count.
+  max_evidence_findings: 50
 
 # Ordered default fallback ladders (lists replace whole when overridden).
 fallback_ladders:

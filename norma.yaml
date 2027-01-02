@@ -8,17 +8,17 @@ targets:
   git_runner: lefthook
 rules:
   clojure.clj-kondo:
-    mode: error
+    mode: block
     stages:
       - pre-commit
       - nix-check
   markdown.rumdl:
-    mode: error
+    mode: block
     stages:
       - pre-commit
       - nix-check
   shell.no-eval:
-    mode: error
+    mode: block
     stages:
       - pre-commit
       - nix-check

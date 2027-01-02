@@ -41,7 +41,7 @@
         (is (= "fast" (get ast-check "cost_class")))
         (is (= "file" (get ast-check "scope")))
         (is (= "none" (get ast-check "autofix")))
-        (is (= {"mode" "error"
+        (is (= {"mode" "block"
                 "stages" ["post-edit" "pre-commit" "nix-check"]}
                (get ast-check "default_placement"))))
 
@@ -56,7 +56,7 @@
         (is (= "probabilistic" (get human "determinism")))
         (is (false? (get human "sandbox_safe")))
         ;; turn-end does not allow human_gate, so default_stages filters to compatible stages
-        (is (= {"mode" "error" "stages" ["pr-check"]}
+        (is (= {"mode" "block" "stages" ["pr-check"]}
                (get human "default_placement"))))))
 
   (testing "Multi-source YAML + JSON merge deduplicates identical normalized rules and sorts by rule_id"

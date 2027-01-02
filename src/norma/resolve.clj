@@ -66,7 +66,8 @@
     (result/let-ok
      [config (rp/resolve-config input)
       checks (rp/normalize-checks input)
-      policy (rp/normalize-policy input)]
+      policy (rp/normalize-policy input)
+      _ (rp/validate-exceptions-syntax policy)]
      (let [registry (or (:registry input) {:harness-specs nil :snapshots {"forge" {} "git_runner" {} "harness" {}}})
            stage-flags (or (:stage-flags input) (:stage_flags input) {})
            targets-meta (rp/effective-targets-meta config policy)
@@ -84,6 +85,7 @@
                                            target-ids)]
                 (result/let-ok
                  [override-audit (rp/validate-block-with-override policy rule base-decisions)
+                  _ (rp/validate-inline-directives-policy policy rule base-decisions)
                   ctx-results
                   (result/collect
                    (for [tctx contexts
@@ -158,6 +160,7 @@
                                                      root-projections all-fallbacks all-diagnostics)]
               (result/ok {:input input
                           :config config
+                          :policy policy
                           :registry registry
                           :harnesses harnesses
                           :forge forge
@@ -180,7 +183,7 @@
   `:root-projections`)."
   ([placement-state]
    (build-effective-enforcement placement-state {}))
-  ([{:keys [input config registry harnesses forge git-runner target-ids
+  ([{:keys [input config policy registry harnesses forge git-runner target-ids
             sorted-checks resolved-rules all-placements all-rule-gaps
             anchor-by-rule bypassable-diags sbc stage-buckets
             root-projections check-plan]}
@@ -191,9 +194,16 @@
                                          (rcap/lookup-wiring-status obs config (:target_id p) (:stage p))))
                                 all-placements)
          placements-by-rule (group-by :rule_id wired-placements)
+         inline-enabled-rules (set (keep (fn [r]
+                                           (when (true? (rp/decision-val (:decisions r) "allow_inline_directives"))
+                                             (:rule_id r)))
+                                         resolved-rules))
          effective-enforcement (rproj/build-effective-enforcement input registry config target-ids
                                                                   sorted-checks wired-placements
-                                                                  all-rule-gaps anchor-by-rule)
+                                                                  all-rule-gaps anchor-by-rule
+                                                                  {:policy policy
+                                                                   :as-of (:as-of input)
+                                                                   :inline-enabled-rules inline-enabled-rules})
          explain-ir {:targets {:harnesses harnesses
                                :forge forge
                                :git_runner git-runner}

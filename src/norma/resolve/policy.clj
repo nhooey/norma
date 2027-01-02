@@ -4,7 +4,9 @@
   (:require
    [clojure.string :as str]
    [norma.defaults :as defaults]
-   [norma.result :as result]))
+   [norma.result :as result]
+   [norma.schema :as schema]
+   [norma.suppress :as suppress]))
 
 (set! *warn-on-reflection* true)
 
@@ -241,10 +243,16 @@
   (reduce-kv
    (fn [a k v]
      (if (and (string? k) (some? v))
-       (assoc a k {:value v
-                   :tier tier
-                   :source source
-                   :detail detail})
+       (let [norm-v (if (= k "mode")
+                      (schema/canonicalize-enforcement-mode v)
+                      v)
+             entry (cond-> {:value norm-v
+                            :tier tier
+                            :source source
+                            :detail detail}
+                     (and (= k "mode") (not= norm-v v))
+                     (assoc :deprecated_from v))]
+         (assoc a k entry))
        a))
    acc
    fields))
@@ -265,7 +273,7 @@
                           "fail"))
         base-fields {"mode" (or (get pol-defaults "mode")
                                 (get policy-cfg "default_enforcement_mode")
-                                "error")
+                                "block")
                      "autofix" (or (get pol-defaults "autofix")
                                    (get rule "autofix")
                                    (get policy-cfg "default_autofix")
@@ -352,6 +360,40 @@
     (let [r (or (get exc "audit_reason") (get exc "reason"))]
       (when (non-blank-string? r)
         (str/trim r)))))
+
+(defn validate-exceptions-syntax
+  "Validate `expires_at` ISO-8601 syntax on all policy exceptions without reading the wall clock."
+  [policy]
+  (let [errs (vec
+              (keep-indexed
+               (fn [idx exc]
+                 (when-let [exp (get exc "expires_at")]
+                   (when-not (suppress/valid-iso-timestamp? exp)
+                     (result/error :resolve/invalid-expires-at
+                                   (str "Invalid ISO-8601 expires_at '" exp "' on exception[" idx "]")
+                                   ["exceptions" idx "expires_at"]))))
+               (get policy "exceptions" [])))]
+    (if (seq errs)
+      (result/errors errs)
+      (result/ok nil))))
+
+(defn validate-inline-directives-policy
+  "Reject `allow_inline_directives: true` on `security`/`safety`-tagged rules
+  without an explicit auditable exception record."
+  [policy rule decisions]
+  (let [allow-inline? (true? (decision-val decisions "allow_inline_directives"))
+        rule-id (get rule "rule_id")]
+    (if (and allow-inline? (security-or-safety-rule? rule))
+      (let [exc (find-exception policy rule-id)
+            reason (exception-audit-reason exc)
+            approved-by (when (map? exc) (get exc "approved_by"))]
+        (if (and reason (non-blank-string? approved-by))
+          (result/ok nil)
+          (result/err :resolve/forbidden-inline-security-directive
+                      (str "Security/safety rule '" rule-id
+                           "' forbids allow_inline_directives: true without an explicit audited exception")
+                      ["rules" rule-id "allow_inline_directives"])))
+      (result/ok nil))))
 
 (defn validate-block-with-override
   "Verify that any rule with `failure_policy: \"block_with_override\"` carries an

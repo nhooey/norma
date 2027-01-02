@@ -1,5 +1,5 @@
 ---
-state: proposed
+state: implemented
 needs:
   - mode-fidelity-honest-enforcement-and-advisory-hooks
   - trusted-sarif-adapter-seam-and-two-phase-smart-checkers
