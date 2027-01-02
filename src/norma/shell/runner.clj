@@ -23,6 +23,7 @@
    [norma.sarif :as sarif]
    [norma.schema :as schema]
    [norma.shell.io :as sio]
+   [norma.shell.telemetry :as shell-telemetry]
    [norma.suppress :as suppress])
   (:import
    (java.nio.file FileSystems Path)))
@@ -914,7 +915,8 @@
   - `:exec-fn` — optional subprocess executor override for hermetic testing"
   [{:keys [stage norma-dir repo-dir files changed-from veto-count
            runners-config ingest-sarif baseline ratchet fail-on-stale-baseline
-           as-of max-evidence-findings env lock-dir lock-timeout-ms exec-fn measure-duration?]}]
+           as-of max-evidence-findings harness model-id repo-id telemetry-dir
+           telemetry-timestamp env lock-dir lock-timeout-ms exec-fn measure-duration?]}]
   (let [n-dir (or norma-dir ".norma")
         r-dir (or repo-dir ".")
         runner (or exec-fn exec-process!)
@@ -1132,16 +1134,27 @@
                                      (pos? (long (get base-summary "warnings" 0))) "warn"
                                      :else "pass")
                             joined-diff (when (seq p1-diffs)
-                                          (str/join "\n" p1-diffs))]
-                        (result/ok
-                         (report/build-stage-run-ir
-                          (cond-> {:stage stage
-                                   :status status
-                                   :wiring_status "unverified"
-                                   :fail_policy fail-policy
-                                   :duration_ms dur-ms
-                                   :findings all-findings
-                                   :summary base-summary}
-                            (seq p1-metrics) (assoc :metrics p1-metrics)
-                            (seq metric-deltas) (assoc :metric_deltas metric-deltas)
-                            joined-diff (assoc :autofix_diff joined-diff))))))))))))))))))
+                                          (str/join "\n" p1-diffs))
+                            stage-ir (report/build-stage-run-ir
+                                      (cond-> {:stage stage
+                                               :status status
+                                               :wiring_status "unverified"
+                                               :fail_policy fail-policy
+                                               :duration_ms dur-ms
+                                               :findings all-findings
+                                               :summary base-summary}
+                                        (seq p1-metrics) (assoc :metrics p1-metrics)
+                                        (seq metric-deltas) (assoc :metric_deltas metric-deltas)
+                                        joined-diff (assoc :autofix_diff joined-diff)))]
+                        (shell-telemetry/record-stage-run!
+                         stage-ir
+                         {:stage stage
+                          :env (or env {})
+                          :repo-dir r-dir
+                          :repo-id repo-id
+                          :harness harness
+                          :model-id model-id
+                          :rule-modes all-stage-rule-modes
+                          :timestamp telemetry-timestamp
+                          :telemetry-dir-override telemetry-dir})
+                        (result/ok stage-ir)))))))))))))))

@@ -1,0 +1,16 @@
+{
+  "baseline_state": null,
+  "check_kind": "inferential",
+  "harness": null,
+  "layer": "turn-end",
+  "mode": "review",
+  "model_id": null,
+  "repo_id": "sha256:e3b0c44298fc1c149afbf4c8996fb924",
+  "rule_id": "review.arch.boundary",
+  "schema_version": "1.0",
+  "skill": null,
+  "skill_revision": null,
+  "timestamp": "2027-01-02T14:05:12Z",
+  "tool": "rubric-bundle",
+  "traces_to": []
+}
